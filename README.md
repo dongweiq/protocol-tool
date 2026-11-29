@@ -19,7 +19,8 @@ App、固件、测试三边往往各写一遍解析代码，协议一改就对�
 - 拼帧发送：解析的逆操作，在工具里填字段值就能拼出一帧完整数据（长度、校验自动计算），可直接通过串口 / 蓝牙发给设备，不用手算字节
 - 协议文档导入：把现成的 Excel 协议表直接选 .xlsx 文件导入（也可以另存为 CSV 粘进来），一键生成协议配置草稿，团队落地不用从零手写配置
 - 配置校验：应用配置前自动检查（字段重名、类型不支持、位定义越界等），把低级错误拦在联调之前
-- 模拟设备：没有硬件在手边时，按配置自动生成数据帧跑通全流程
+- 内置协议示例库：Modbus RTU 读保持寄存器、BLE 温湿度传感器两个真实协议预置，一键载入并解析示例帧，不用从零手写配置
+- 模拟设备：没有硬件在手边时，按当前配置自动生成数据帧跑通全流程
 
 数据只在本地浏览器处理，不经过任何服务器，适合私有协议。
 
@@ -39,7 +40,7 @@ App、固件、测试三边往往各写一遍解析代码，协议一改就对�
 字段模型借鉴 cantools 的 signal 定义（大小端、倍率、偏移、单位、枚举、位定义），
 按命令字分支借鉴 Kaitai Struct 的 switch-on 思路，引擎为原创实现。
 
-示例配置：[examples/robot-status.json](examples/robot-status.json)
+示例配置：[examples/robot-status.json](examples/robot-status.json)；内置示例库另有 [examples/modbus-rtu-read-registers.json](examples/modbus-rtu-read-registers.json)（Modbus RTU 读保持寄存器响应）、[examples/ble-sensor.json](examples/ble-sensor.json)（BLE 温湿度传感器）
 
 ## 开发与测试
 
@@ -56,6 +57,9 @@ node tests/v03.test.js
 # v0.4 新功能测试（Excel .xlsx 直接导入）
 node tests/xlsx.test.js
 
+# v0.6 新功能测试（内置协议示例库 / 无长度字段拆帧）
+node tests/presets.test.js
+
 # 成品回归测试（打包单文件语法与完整性）
 node tests/dist.test.js
 
@@ -67,7 +71,8 @@ python3 build.py   # 产物在 dist/protocol-tool.html
 
 - `src/parser.js` 协议解析引擎（浏览器与 Node 通用）
 - `src/encoder.js` 拼帧编码器（解析的逆操作）
-- `src/framing.js` 流式拆帧器（处理粘包 / 半包 / 杂字节）
+- `src/presets.js` 内置协议示例库（Modbus RTU / BLE 温湿度传感器预置）
+- `src/framing.js` 流式拆帧器（处理粘包 / 半包 / 杂字节，无长度字段的配置也可拆帧）
 - `src/importer.js` CSV 协议表导入器（行数据 -> 配置，CSV 与 xlsx 共用）
 - `src/xlsx.js` Excel（.xlsx）直接导入器（zip 解包 + 工作表解析，零外部依赖）
 - `src/validate.js` 配置校验器
@@ -79,6 +84,7 @@ python3 build.py   # 产物在 dist/protocol-tool.html
 
 ## 版本
 
+- v0.6：内置真实协议示例库——Modbus RTU 读保持寄存器、BLE 温湿度传感器，一键载入并解析示例帧；模拟发送改为按当前配置通用生成（详见 CHANGELOG.md）
 - v0.5：GitHub Pages 在线版——打开链接就能试用，不用下载；每次发版用 `scripts/publish-pages.sh` 同步更新在线版（详见 CHANGELOG.md）
 - v0.4：Excel（.xlsx）协议表直接导入，不用再另存为 CSV；CSV 导入逻辑抽成行数据 -> 配置，与 xlsx 共用同一套生成逻辑（详见 CHANGELOG.md）
 - v0.3：拼帧发送（编码器 + 串口/蓝牙发送）、CSV 协议表导入、配置校验、流式拆帧模块化；修复 v0.2 单文件打包时同名声明导致整页脚本报错的隐患，并加了成品回归测试防复发（详见 CHANGELOG.md）

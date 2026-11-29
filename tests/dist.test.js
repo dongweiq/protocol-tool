@@ -10,15 +10,16 @@ const html = fs.readFileSync(path.join(__dirname, "..", "dist", "protocol-tool.h
 let failed = 0;
 function check(name, cond) { if (cond) console.log("  ✓ " + name); else { failed++; console.log("  ✗ " + name); } }
 
-check("构建占位符已全部替换", !/__PARSER__|__CODEGEN__|__ENCODER__|__IMPORTER__|__XLSX__|__VALIDATE__|__CONFIG__/.test(html));
+check("构建占位符已全部替换", !/__PARSER__|__CODEGEN__|__ENCODER__|__IMPORTER__|__XLSX__|__VALIDATE__|__CONFIG__|__FRAMING__|__PRESETS__|__PRESET_CONFIGS__/.test(html));
 const m = html.match(/<script>([\s\S]*)<\/script>/);
 check("能提取出内联脚本", !!m);
 const tmp = "/tmp/protocol-tool-dist-check.js";
 fs.writeFileSync(tmp, m[1]);
 try { execSync(`node --check ${tmp}`, { stdio: "pipe" }); check("内联脚本语法检查通过（无同名声明冲突）", true); }
 catch (e) { check("内联脚本语法检查通过（无同名声明冲突）：" + e.stderr.toString().split("\n")[0], false); }
-check("页面包含 v0.5 全部功能块", ["btnCsvImport", "btnXlsxImport", "xlsxFile", "btnBuild", "btnSendSerial", "btnSendBle", "sendCmd"].every(id => html.includes(id)));
-check("页面标题已是 v0.5", html.includes("<title>协议解析工具 v0.5"));
+check("页面包含 v0.6 全部功能块", ["btnCsvImport", "btnXlsxImport", "xlsxFile", "btnBuild", "btnSendSerial", "btnSendBle", "sendCmd", "presetList"].every(id => html.includes(id)));
+check("页面标题已是 v0.6", html.includes("<title>协议解析工具 v0.6"));
+check("页面内置两个预置配置（Modbus / BLE）", html.includes("modbus-rtu") && html.includes("ble-sensor") && html.includes("Modbus RTU"));
 const readme = fs.readFileSync(path.join(__dirname, "..", "README.md"), "utf-8");
 check("README 包含在线版入口链接", readme.includes("https://dongweiq.github.io/protocol-tool/"));
 

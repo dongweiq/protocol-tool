@@ -9,8 +9,8 @@
 - 配置文件组织借鉴 Serial Studio 的 .ssproj：连接、帧定义、字段分组分开。
 
 ## 帧结构（frame）
-- header: 帧头字节数组，如 [170, 85] 即 AA 55
-- lengthField: { offset, size } 长度字段所在位置；其值 = 从命令字段起、到校验前为止的字节数
+- header: 帧头字节数组，如 [170, 85] 即 AA 55；Modbus 这类没有固定帧头的协议，可把站地址等固定字节写进帧头（如 [1] 表示站地址 1）
+- lengthField: { offset, size } 长度字段所在位置；其值 = 从命令字段起、到校验前为止的字节数；**可省略**——如 Modbus 的字节数字段只计数据区字节数，与本定义语义不同时就不要配长度字段，流式拆帧会改用试探解析（从短到长试，第一个完整通过校验的前缀即一帧）
 - checksum: { type: crc16_modbus | sum8 | xor8 | none, size, endian: little|big }
   校验范围：整帧去掉校验字节本身。
 

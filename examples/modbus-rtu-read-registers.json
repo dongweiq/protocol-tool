@@ -1,0 +1,1 @@
+{"commandField":{"offset":1,"size":1},"commands":{"0x03":{"fields":[{"name":"字节数","type":"uint8"},{"endian":"big","name":"温度","scale":0.1,"type":"int16","unit":"℃"},{"endian":"big","name":"湿度","scale":0.1,"type":"int16","unit":"%RH"}],"name":"读保持寄存器响应"}},"frame":{"checksum":{"endian":"little","size":2,"type":"crc16_modbus"},"header":[1]},"name":"Modbus RTU 读保持寄存器响应（示例：站地址 1）"}
