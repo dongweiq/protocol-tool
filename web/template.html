@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>协议解析工具 v0.6 团队版</title>
+<title>协议解析工具 v0.7 团队版</title>
 <style>
   body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; margin: 0; background: #f5f6f8; color: #222; }
   header { background: #1f2733; color: #fff; padding: 12px 16px; font-size: 17px; font-weight: 600; }
@@ -28,7 +28,7 @@
 </style>
 </head>
 <body>
-<header>协议解析工具 <small>v0.6 团队版 · 配置驱动 · 数据只在本机处理</small></header>
+<header>协议解析工具 <small>v0.7 团队版 · 配置驱动 · 数据只在本机处理</small></header>
 <main>
   <section>
     <h3>1. 连接设备（可选，先用模拟或粘贴也能跑通全流程）</h3>
@@ -59,7 +59,13 @@
       <button id="btnReplay" disabled>回放录制</button>
       <span class="status" id="recStatus">未录制</span>
     </div>
-    <div class="muted">联调时打开录制，所有收到的帧都会存下来；回去点回放就能重现当时的解析过程，方便复盘和发给别人复现问题。</div>
+    <div class="row">
+      <button id="btnExportHex">导出为 hex 文本（.txt）</button>
+      <button id="btnExportJson">导出为 JSON（.json）</button>
+      <input type="file" id="recFile" accept=".txt,.json" style="flex:1;min-width:180px;">
+      <button id="btnImportRec" class="primary">导入记录文件并回放</button>
+    </div>
+    <div class="muted">联调时打开录制，所有收到的帧都会存下来；回去点回放就能重现当时的解析过程，方便复盘和发给别人复现问题。导出的文件（hex 文本每行一帧、JSON 带配置名）可以直接发给同事，对方导入后点回放就能看到同样的解析结果。</div>
   </section>
 
   <section>
@@ -137,6 +143,7 @@
 /*__VALIDATE__*/
 /*__FRAMING__*/
 /*__PRESETS__*/
+/*__RECORDING__*/
 /*__PRESET_CONFIGS__*/
 
 // ---------- 工具状态 ----------
@@ -213,6 +220,46 @@ $("btnSim").addEventListener("click", () => {
   $("btnSim").textContent = "停止模拟";
   render(first);
   simTimer = setInterval(() => { const f = buildSimFrame(); if (f) render(f); }, 1000);
+});
+
+// ---------- 录制导出 / 导入 ----------
+function downloadTextFile(filename, text) {
+  const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+function recordingFileStamp() {
+  const d = new Date();
+  const p = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+$("btnExportHex").addEventListener("click", () => {
+  if (!recorded.length) { $("recStatus").textContent = "没有可导出的记录，先录制或导入一份"; return; }
+  try {
+    downloadTextFile(`protocol-recording-${recordingFileStamp()}.txt`, exportHex(recorded));
+    $("recStatus").textContent = `已导出 ${recorded.length} 帧（hex 文本）`;
+  } catch (e) { $("recStatus").textContent = "导出失败：" + e.message; }
+});
+$("btnExportJson").addEventListener("click", () => {
+  if (!recorded.length) { $("recStatus").textContent = "没有可导出的记录，先录制或导入一份"; return; }
+  try {
+    downloadTextFile(`protocol-recording-${recordingFileStamp()}.json`, exportJson(recorded, { configName: config.name || null }));
+    $("recStatus").textContent = `已导出 ${recorded.length} 帧（JSON）`;
+  } catch (e) { $("recStatus").textContent = "导出失败：" + e.message; }
+});
+$("btnImportRec").addEventListener("click", async () => {
+  const file = $("recFile").files && $("recFile").files[0];
+  if (!file) { $("recStatus").textContent = "先点左边的框选一个记录文件（.txt 或 .json）"; return; }
+  try {
+    const list = parseRecording(await file.text());
+    if (!list.length) { $("recStatus").textContent = "文件里没有帧记录"; return; }
+    recorded = list;
+    $("recStatus").textContent = `已导入 ${file.name}，共 ${recorded.length} 帧，点“回放录制”查看`;
+    $("btnReplay").disabled = false;
+  } catch (e) { $("recStatus").textContent = "导入失败：" + e.message; }
 });
 
 // ---------- 录制 / 回放 ----------

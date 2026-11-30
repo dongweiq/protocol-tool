@@ -57,6 +57,9 @@ node tests/v03.test.js
 # v0.4 新功能测试（Excel .xlsx 直接导入）
 node tests/xlsx.test.js
 
+# v0.7 新功能测试（通信记录导出 / 导入）
+node tests/recording.test.js
+
 # v0.6 新功能测试（内置协议示例库 / 无长度字段拆帧）
 node tests/presets.test.js
 
@@ -71,6 +74,7 @@ python3 build.py   # 产物在 dist/protocol-tool.html
 
 - `src/parser.js` 协议解析引擎（浏览器与 Node 通用）
 - `src/encoder.js` 拼帧编码器（解析的逆操作）
+- `src/recording.js` 通信记录导出/导入器（hex 文本 / JSON，自动识别格式，导出导入同一份代码）
 - `src/presets.js` 内置协议示例库（Modbus RTU / BLE 温湿度传感器预置）
 - `src/framing.js` 流式拆帧器（处理粘包 / 半包 / 杂字节，无长度字段的配置也可拆帧）
 - `src/importer.js` CSV 协议表导入器（行数据 -> 配置，CSV 与 xlsx 共用）
@@ -84,6 +88,7 @@ python3 build.py   # 产物在 dist/protocol-tool.html
 
 ## 版本
 
+- v0.7：通信记录导出/导入——录制的帧可导出为 hex 文本或 JSON 文件发给同事，对方导入后回放复现；坏文件报错带行号（详见 CHANGELOG.md）
 - v0.6：内置真实协议示例库——Modbus RTU 读保持寄存器、BLE 温湿度传感器，一键载入并解析示例帧；模拟发送改为按当前配置通用生成（详见 CHANGELOG.md）
 - v0.5：GitHub Pages 在线版——打开链接就能试用，不用下载；每次发版用 `scripts/publish-pages.sh` 同步更新在线版（详见 CHANGELOG.md）
 - v0.4：Excel（.xlsx）协议表直接导入，不用再另存为 CSV；CSV 导入逻辑抽成行数据 -> 配置，与 xlsx 共用同一套生成逻辑（详见 CHANGELOG.md）
