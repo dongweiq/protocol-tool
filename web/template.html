@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>协议解析工具 v0.7 团队版</title>
+<title>协议解析工具 v0.8 团队版</title>
 <style>
   body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; margin: 0; background: #f5f6f8; color: #222; }
   header { background: #1f2733; color: #fff; padding: 12px 16px; font-size: 17px; font-weight: 600; }
@@ -28,7 +28,7 @@
 </style>
 </head>
 <body>
-<header>协议解析工具 <small>v0.7 团队版 · 配置驱动 · 数据只在本机处理</small></header>
+<header>协议解析工具 <small>v0.8 团队版 · 配置驱动 · 数据只在本机处理</small></header>
 <main>
   <section>
     <h3>1. 连接设备（可选，先用模拟或粘贴也能跑通全流程）</h3>
@@ -132,6 +132,24 @@
     <div class="muted">载入后配置填进第 5 块、示例帧填进第 2 块并直接解析出来；觉得合适就点第 7 块存入协议库，团队共用。</div>
     <div id="presetList" style="margin-top:8px;"></div>
   </section>
+
+  <section>
+    <h3>11. 数值字段趋势（调传感器时直接看变化，不用再开另一个工具）</h3>
+    <div class="row">
+      <select id="trendField" style="flex:2;min-width:180px;"></select>
+      <select id="trendWindow" style="flex:1;min-width:110px;">
+        <option value="30">最近 30 帧</option>
+        <option value="60" selected>最近 60 帧</option>
+        <option value="120">最近 120 帧</option>
+      </select>
+      <button id="btnTrendClear">清空趋势</button>
+    </div>
+    <svg id="trendSvg" viewBox="0 0 600 120" style="width:100%;height:120px;background:#f8fafc;border:1px solid #e2e5ea;border-radius:8px;margin-top:8px;">
+      <path id="trendPath" d="" fill="none" stroke="#2563eb" stroke-width="2"></path>
+      <circle id="trendDot" r="4" fill="#2563eb" style="display:none;"></circle>
+    </svg>
+    <div id="trendStats" class="muted" style="margin-top:6px;">选一个数值字段，收到帧后这里会画最近 N 帧的折线（模拟发送、串口、蓝牙、回放都会进趋势）。</div>
+  </section>
 </main>
 <script>
 /*__CONFIG__*/
@@ -144,6 +162,7 @@
 /*__FRAMING__*/
 /*__PRESETS__*/
 /*__RECORDING__*/
+/*__TREND__*/
 /*__PRESET_CONFIGS__*/
 
 // ---------- 工具状态 ----------
@@ -176,6 +195,15 @@ function render(bytes) {
   log.prepend(div);
   while (log.children.length > 200) log.lastChild.remove();
   if (recording) { recorded.push({ bytes: [...bytes], at: Date.now() }); $("recStatus").textContent = `录制中，已录 ${recorded.length} 帧`; $("btnReplay").disabled = recorded.length === 0; }
+  // 数值字段趋势：这一帧里有被选中的数值字段就收进趋势序列并重画折线
+  const trendSel = $("trendField") && $("trendField").value;
+  if (trendSel && r.command) {
+    const sep = trendSel.indexOf("|");
+    if (r.command === trendSel.slice(0, sep)) {
+      const f = r.fields.find(x => x.name === trendSel.slice(sep + 1));
+      if (f && typeof f.value === "number") { pushTrend(trendSeries, f.value); drawTrend(); }
+    }
+  }
   return r;
 }
 
@@ -273,6 +301,7 @@ $("btnRecord").addEventListener("click", () => {
 $("btnReplay").addEventListener("click", () => {
   if (replayTimer || recorded.length === 0) return;
   $("log").innerHTML = "";
+  resetTrend(trendSeries); drawTrend();
   let i = 0;
   $("recStatus").textContent = `回放中 0/${recorded.length}`;
   replayTimer = setInterval(() => {
@@ -294,12 +323,14 @@ $("btnApply").addEventListener("click", () => {
     config = parsed;
     $("cfgStatus").textContent = "配置已应用（校验通过）：" + (config.name || "未命名");
     refreshSendCmds();
+    refreshTrendFields();
   } catch (e) { $("cfgStatus").textContent = "配置 JSON 有误：" + e.message; }
 });
 $("btnResetCfg").addEventListener("click", () => {
   config = JSON.parse(JSON.stringify(DEFAULT_CONFIG));
   $("config").value = JSON.stringify(DEFAULT_CONFIG, null, 2);
   $("cfgStatus").textContent = "已恢复示例配置";
+  refreshTrendFields();
 });
 
 // ---------- 流式拆帧：用 src/framing.js 的模块（build.py 打包进来），无长度字段的配置也能拆 ----------
@@ -373,6 +404,7 @@ $("btnCsvImport").addEventListener("click", () => {
     $("cfgStatus").textContent = "配置已应用（CSV 导入，校验通过）：" + (cfg.name || "");
     $("csvStatus").textContent = "导入成功，共 " + Object.keys(cfg.commands).length + " 条命令，已填入第 5 块，可继续修改";
     refreshSendCmds();
+    refreshTrendFields();
   } catch (e) { $("csvStatus").textContent = "导入失败：" + e.message; }
 });
 $("btnXlsxImport").addEventListener("click", async () => {
@@ -388,6 +420,7 @@ $("btnXlsxImport").addEventListener("click", async () => {
     $("cfgStatus").textContent = "配置已应用（xlsx 导入，校验通过）：" + (cfg.name || "");
     $("csvStatus").textContent = "导入成功，共 " + Object.keys(cfg.commands).length + " 条命令，已填入第 5 块，可继续修改";
     refreshSendCmds();
+    refreshTrendFields();
   } catch (e) { $("csvStatus").textContent = "导入失败：" + e.message; }
 });
 
@@ -485,6 +518,7 @@ function libRender() {
       config = JSON.parse(JSON.stringify(item.config));
       $("config").value = JSON.stringify(config, null, 2);
       $("cfgStatus").textContent = "已切换到协议库配置：" + item.name;
+      refreshTrendFields();
     });
     const btnDel = document.createElement("button");
     btnDel.textContent = "删除";
@@ -535,6 +569,7 @@ function loadPreset(p) {
   $("config").value = JSON.stringify(config, null, 2);
   $("cfgStatus").textContent = "已载入示例配置（校验通过）：" + p.name;
   refreshSendCmds();
+  refreshTrendFields();
   fillSendTemplate();
   try {
     const demo = encodeFrame(config, p.demoCmd, p.demoValues);
@@ -543,6 +578,56 @@ function loadPreset(p) {
   } catch (e) { $("cfgStatus").textContent = "示例配置已载入，但示例帧生成失败：" + e.message; }
 }
 renderPresets();
+
+// ---------- 数值字段趋势 ----------
+// 字段下拉框按当前配置重建（默认选中第一个数值字段）；换配置后旧数据作废，序列清空。
+// render() 每解析一帧就会把选中字段的值推进来，这里只负责选字段、画折线、显示统计。
+let trendSeries = createTrend(60);
+function refreshTrendFields() {
+  const fields = listNumericFields(config);
+  const sel = $("trendField");
+  const prev = sel.value;
+  sel.innerHTML = "";
+  if (!fields.length) {
+    const opt = document.createElement("option");
+    opt.value = ""; opt.textContent = "当前配置没有数值字段";
+    sel.appendChild(opt);
+  }
+  for (const f of fields) {
+    const opt = document.createElement("option");
+    opt.value = f.command + "|" + f.name;
+    opt.textContent = f.label;
+    sel.appendChild(opt);
+  }
+  if (prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
+  resetTrend(trendSeries);
+  drawTrend();
+}
+function drawTrend() {
+  const { path, points } = trendSvgPath(trendSeries, 600, 120);
+  $("trendPath").setAttribute("d", path);
+  const dot = $("trendDot");
+  if (points.length) {
+    const [x, y] = points[points.length - 1];
+    dot.setAttribute("cx", x); dot.setAttribute("cy", y);
+    dot.style.display = "";
+  } else dot.style.display = "none";
+  const st = trendStats(trendSeries);
+  const sel = $("trendField").selectedOptions[0];
+  const unit = sel && sel.value ? (listNumericFields(config).find(f => f.command + "|" + f.name === sel.value) || {}).unit || "" : "";
+  $("trendStats").textContent = st.count === 0
+    ? "暂无数据：选一个数值字段，收到帧后这里会画最近 N 帧的折线。"
+    : `当前 ${st.current}${unit}　最小 ${st.min}${unit}　最大 ${st.max}${unit}　（已收 ${st.count} 帧）`;
+}
+$("trendField").addEventListener("change", () => { resetTrend(trendSeries); drawTrend(); });
+$("trendWindow").addEventListener("change", () => {
+  const kept = trendSeries.points.slice(-Number($("trendWindow").value));
+  trendSeries = createTrend(Number($("trendWindow").value));
+  kept.forEach(v => pushTrend(trendSeries, v));
+  drawTrend();
+});
+$("btnTrendClear").addEventListener("click", () => { resetTrend(trendSeries); drawTrend(); });
+refreshTrendFields();
 
 // 打开页面先把演示帧解析出来，让用户立刻看到效果
 render([0xAA, 0x55, 0x07, 0x21, 0xDC, 0x05, 0x6D, 0x01, 0x57, 0x01, 0x88, 0xD2]);

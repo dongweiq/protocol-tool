@@ -20,6 +20,7 @@ App、固件、测试三边往往各写一遍解析代码，协议一改就对�
 - 协议文档导入：把现成的 Excel 协议表直接选 .xlsx 文件导入（也可以另存为 CSV 粘进来），一键生成协议配置草稿，团队落地不用从零手写配置
 - 配置校验：应用配置前自动检查（字段重名、类型不支持、位定义越界等），把低级错误拦在联调之前
 - 内置协议示例库：Modbus RTU 读保持寄存器、BLE 温湿度传感器两个真实协议预置，一键载入并解析示例帧，不用从零手写配置
+- 数值字段趋势：选一个数值字段，实时画最近 30 / 60 / 120 帧的折线并显示当前 / 最小 / 最大，调传感器时不用再开另一个工具
 - 模拟设备：没有硬件在手边时，按当前配置自动生成数据帧跑通全流程
 
 数据只在本地浏览器处理，不经过任何服务器，适合私有协议。
@@ -60,6 +61,9 @@ node tests/xlsx.test.js
 # v0.7 新功能测试（通信记录导出 / 导入）
 node tests/recording.test.js
 
+# v0.8 新功能测试（数值字段趋势小图）
+node tests/trend.test.js
+
 # v0.6 新功能测试（内置协议示例库 / 无长度字段拆帧）
 node tests/presets.test.js
 
@@ -75,6 +79,7 @@ python3 build.py   # 产物在 dist/protocol-tool.html
 - `src/parser.js` 协议解析引擎（浏览器与 Node 通用）
 - `src/encoder.js` 拼帧编码器（解析的逆操作）
 - `src/recording.js` 通信记录导出/导入器（hex 文本 / JSON，自动识别格式，导出导入同一份代码）
+- `src/trend.js` 数值字段趋势（最近 N 帧序列、统计、SVG 折线坐标，浏览器与 Node 共用）
 - `src/presets.js` 内置协议示例库（Modbus RTU / BLE 温湿度传感器预置）
 - `src/framing.js` 流式拆帧器（处理粘包 / 半包 / 杂字节，无长度字段的配置也可拆帧）
 - `src/importer.js` CSV 协议表导入器（行数据 -> 配置，CSV 与 xlsx 共用）
@@ -88,6 +93,7 @@ python3 build.py   # 产物在 dist/protocol-tool.html
 
 ## 版本
 
+- v0.8：数值字段趋势小图——选一个数值字段画最近 30 / 60 / 120 帧折线，显示当前 / 最小 / 最大（详见 CHANGELOG.md）
 - v0.7：通信记录导出/导入——录制的帧可导出为 hex 文本或 JSON 文件发给同事，对方导入后回放复现；坏文件报错带行号（详见 CHANGELOG.md）
 - v0.6：内置真实协议示例库——Modbus RTU 读保持寄存器、BLE 温湿度传感器，一键载入并解析示例帧；模拟发送改为按当前配置通用生成（详见 CHANGELOG.md）
 - v0.5：GitHub Pages 在线版——打开链接就能试用，不用下载；每次发版用 `scripts/publish-pages.sh` 同步更新在线版（详见 CHANGELOG.md）
