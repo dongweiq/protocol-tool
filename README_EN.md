@@ -1,0 +1,110 @@
+# Protocol Tool
+
+**Try it online: https://dongweiq.github.io/protocol-tool/** (open and use, no download needed)
+
+[README.md (Chinese version)](README.md)
+
+A config-driven parser for proprietary serial / Bluetooth protocols, built for hardware teams debugging together.
+
+## What problem does it solve?
+
+Every hardware vendor defines its own serial and Bluetooth protocol: different frame formats, different meanings for each byte. App, firmware, and test teams often end up writing the parser three times, and every protocol change breaks the three copies out of sync — most of the bring-up time goes to arguing about whose parsing is right.
+
+The idea of this tool is: **don't standardize the protocol contents, standardize the way a protocol is described.** A protocol is defined once, in a single config file, and everything else is generated from it:
+
+- Live parsing: raw frames are split into named fields with units, and checksum failures or bad headers are flagged on the spot
+- One config, many outputs: the same config generates **JS / Python / C parser code** and a **Markdown protocol document** — regenerate after a protocol change and all three stay in sync (verified by automated three-way consistency tests)
+- Protocol library: save a tuned config with a name and version note, and teammates can switch to the same protocol with one click
+- Record / replay: the whole bring-up session is recorded and can be replayed later to reproduce a problem
+- Frame builder: the inverse of parsing — fill in field values in the tool and it assembles a complete frame (length and checksum computed automatically), ready to send to the device over serial / Bluetooth without hand-computing bytes
+- Protocol table import: pick an existing Excel protocol table (.xlsx file) directly, or paste it as CSV, and get a draft protocol config in one click — no need to hand-write a config from scratch
+- Config validation: configs are checked automatically before being applied (duplicate field names, unsupported types, out-of-range bit definitions, …), catching basic mistakes before bring-up
+- Built-in protocol example library: two real protocol presets — Modbus RTU read holding registers and a BLE temperature/humidity sensor — load with one click and parse example frames, no hand-written config needed
+- Numeric field trend chart: pick a numeric field and watch a live line chart of the last 30 / 60 / 120 frames with current / min / max, so sensor tuning doesn't need a second tool
+- Simulated device: with no hardware at hand, the tool generates data frames from the current config to exercise the whole flow
+
+All data is processed locally in the browser and never passes through any server, which suits proprietary protocols.
+
+## Quick start
+
+No installation, no server:
+
+1. Open the online version at https://dongweiq.github.io/protocol-tool/ directly, or open the local `dist/protocol-tool.html` (single file, all features included) in desktop Chrome
+2. The page automatically parses one demo frame; click "Start simulated device sending" to watch live parsing
+3. Paste or edit the protocol config (JSON) in section 5 and click "Apply config" — it takes effect immediately
+4. Generate the code or document you need in section 6 and download it
+5. For real hardware debugging: click "Connect serial" or "Connect Bluetooth BLE" (Chrome will ask you to pick a device)
+
+## Config format
+
+See [docs/config-format-v1.md](docs/config-format-v1.md).
+The field model borrows signal definitions from cantools (endianness, scale, offset, units, enums, bit definitions), and command-based branching borrows the switch-on idea from Kaitai Struct; the engine itself is an original implementation.
+
+Example config: [examples/robot-status.json](examples/robot-status.json); the built-in example library also has [examples/modbus-rtu-read-registers.json](examples/modbus-rtu-read-registers.json) (Modbus RTU read holding registers response) and [examples/ble-sensor.json](examples/ble-sensor.json) (BLE temperature/humidity sensor)
+
+## Development & testing
+
+```bash
+# Parser engine tests (6 cases)
+node tests/parser.test.js
+
+# Code generation three-way consistency tests (JS / Python / C parse the same frame to the same result)
+node tests/codegen.test.js
+
+# v0.3 feature tests (frame encoder / framing / config validation / CSV import)
+node tests/v03.test.js
+
+# v0.4 feature tests (Excel .xlsx direct import)
+node tests/xlsx.test.js
+
+# v0.7 feature tests (communication log export / import)
+node tests/recording.test.js
+
+# v0.8 feature tests (numeric field trend chart)
+node tests/trend.test.js
+
+# v0.6 feature tests (built-in protocol example library / framing without a length field)
+node tests/presets.test.js
+
+# v0.9 feature tests (English README, kept in sync with the Chinese README)
+node tests/readme.test.js
+
+# Release regression tests (syntax and integrity of the packaged single file)
+node tests/dist.test.js
+
+# Rebuild the single-file web version
+python3 build.py   # output: dist/protocol-tool.html
+```
+
+## Directory structure
+
+- `src/parser.js` protocol parsing engine (shared by browser and Node)
+- `src/encoder.js` frame encoder (the inverse of parsing)
+- `src/recording.js` communication log exporter/importer (hex text / JSON, auto-detects format, same code for export and import)
+- `src/trend.js` numeric field trend (last N frames, statistics, SVG line coordinates, shared by browser and Node)
+- `src/presets.js` built-in protocol example library (Modbus RTU / BLE temperature/humidity sensor presets)
+- `src/framing.js` streaming frame splitter (handles sticky / partial frames and stray bytes; configs without a length field also work)
+- `src/importer.js` CSV protocol table importer (rows -> config, shared by CSV and xlsx)
+- `src/xlsx.js` Excel (.xlsx) direct importer (zip unpacking + sheet parsing, zero external dependencies)
+- `src/validate.js` config validator
+- `src/codegen.js` code and document generator (JS / Python / C / Markdown)
+- `web/template.html` web UI template
+- `examples/` example protocol configs
+- `tests/` automated tests
+- `dist/` packaged single-file build
+
+## Versions
+
+- v0.9: English README — the full README is now available in English (README_EN.md), cross-linked with the Chinese README, and a test keeps the two versions' version lists in sync (see CHANGELOG.md)
+- v0.8: Numeric field trend chart — pick a numeric field and draw a line chart of the last 30 / 60 / 120 frames, showing current / min / max (see CHANGELOG.md)
+- v0.7: Communication log export/import — recorded frames can be exported as hex text or JSON files to send to colleagues, who import and replay them to reproduce the issue; broken files report errors with line numbers (see CHANGELOG.md)
+- v0.6: Built-in real protocol example library — Modbus RTU read holding registers and BLE temperature/humidity sensor, load with one click and parse example frames; simulated sending now generates frames from the current config (see CHANGELOG.md)
+- v0.5: GitHub Pages online version — open the link and try it, no download needed; each release syncs the online version with `scripts/publish-pages.sh` (see CHANGELOG.md)
+- v0.4: Excel (.xlsx) protocol table direct import, no need to save as CSV first; CSV import logic factored out into rows -> config, shared with xlsx (see CHANGELOG.md)
+- v0.3: Frame sending (encoder + serial/Bluetooth sending), CSV protocol table import, config validation, modular streaming frame splitter; fixed a same-name declaration hazard from the v0.2 single-file packaging that broke the whole page script, and added release regression tests to prevent recurrence (see CHANGELOG.md)
+- v0.2 Team edition: one config generates three-platform code + protocol document; protocol library (save / switch / version notes for multiple configs)
+- v0.1 Personal edition: config-driven parsing, simulated sending, record/replay, Web Serial / Web Bluetooth connections
+
+## License
+
+MIT

@@ -2,6 +2,8 @@
 
 **在线试用：https://dongweiq.github.io/protocol-tool/**（打开即用，不用下载）
 
+[English version](README_EN.md)（英文版）
+
 配置驱动的串口 / 蓝牙私有协议解析工具，面向硬件团队的联调场景。
 
 ## 它解决什么问题
@@ -67,6 +69,9 @@ node tests/trend.test.js
 # v0.6 新功能测试（内置协议示例库 / 无长度字段拆帧）
 node tests/presets.test.js
 
+# v0.9 新功能测试（英文版 README，中英文版本列表一致）
+node tests/readme.test.js
+
 # 成品回归测试（打包单文件语法与完整性）
 node tests/dist.test.js
 
@@ -93,6 +98,7 @@ python3 build.py   # 产物在 dist/protocol-tool.html
 
 ## 版本
 
+- v0.9：英文版 README——完整英文版 README_EN.md 与中文版互相链接，新增测试保证两版版本列表一致（详见 CHANGELOG.md）
 - v0.8：数值字段趋势小图——选一个数值字段画最近 30 / 60 / 120 帧折线，显示当前 / 最小 / 最大（详见 CHANGELOG.md）
 - v0.7：通信记录导出/导入——录制的帧可导出为 hex 文本或 JSON 文件发给同事，对方导入后回放复现；坏文件报错带行号（详见 CHANGELOG.md）
 - v0.6：内置真实协议示例库——Modbus RTU 读保持寄存器、BLE 温湿度传感器，一键载入并解析示例帧；模拟发送改为按当前配置通用生成（详见 CHANGELOG.md）
