@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>协议解析工具 v0.9 团队版</title>
+<title>协议解析工具 v0.10 团队版</title>
 <style>
   body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; margin: 0; background: #f5f6f8; color: #222; }
   header { background: #1f2733; color: #fff; padding: 12px 16px; font-size: 17px; font-weight: 600; }
@@ -28,7 +28,7 @@
 </style>
 </head>
 <body>
-<header>协议解析工具 <small>v0.9 团队版 · 配置驱动 · 数据只在本机处理</small></header>
+<header>协议解析工具 <small>v0.10 团队版 · 配置驱动 · 数据只在本机处理</small></header>
 <main>
   <section>
     <h3>1. 连接设备（可选，先用模拟或粘贴也能跑通全流程）</h3>
@@ -150,6 +150,26 @@
     </svg>
     <div id="trendStats" class="muted" style="margin-top:6px;">选一个数值字段，收到帧后这里会画最近 N 帧的折线（模拟发送、串口、蓝牙、回放都会进趋势）。</div>
   </section>
+
+  <section>
+    <h3>12. 命令预置与定时发送（常用命令存成按钮，轮询 / 看门狗不用每次手填）</h3>
+    <div class="muted">先在第 9 块把字段值调好，或直接在这里填；保存后一点就发。间隔填 0 表示只手动发送，填 100 毫秒以上表示按间隔循环发送（启动后立即发一次）。预置存在本机浏览器里，换配置后命令不存在的预置会标出来、发不了。</div>
+    <div class="row" style="margin-top:8px;">
+      <input id="presetName" placeholder="预置名称，如 心跳轮询" style="flex:2;min-width:140px;">
+      <select id="presetCmd" style="flex:1;min-width:140px;"></select>
+      <input id="presetInterval" type="number" min="0" step="100" value="1000" title="循环间隔毫秒，0 表示只手动发送" style="flex:1;min-width:110px;">
+      <span class="hint">间隔毫秒（0=只手动）</span>
+    </div>
+    <textarea id="presetVals" spellcheck="false" style="min-height:70px;margin-top:8px;" placeholder="字段值 JSON，和第 9 块写法一样"></textarea>
+    <div class="row">
+      <button id="btnPresetFill">按所选命令生成字段值模板</button>
+      <button id="btnPresetUseSend">用第 9 块当前字段值</button>
+      <button id="btnPresetSave" class="primary">保存预置</button>
+      <span id="presetFormStatus" class="hint"></span>
+    </div>
+    <div id="cmdPresetList" style="margin-top:8px;"></div>
+    <div id="cmdPresetStatus" class="hint" style="margin-top:6px;"></div>
+  </section>
 </main>
 <script>
 /*__CONFIG__*/
@@ -163,6 +183,7 @@
 /*__PRESETS__*/
 /*__RECORDING__*/
 /*__TREND__*/
+/*__CMDPRESET__*/
 /*__PRESET_CONFIGS__*/
 
 // ---------- 工具状态 ----------
@@ -324,13 +345,16 @@ $("btnApply").addEventListener("click", () => {
     $("cfgStatus").textContent = "配置已应用（校验通过）：" + (config.name || "未命名");
     refreshSendCmds();
     refreshTrendFields();
+    refreshCmdPresets();
   } catch (e) { $("cfgStatus").textContent = "配置 JSON 有误：" + e.message; }
 });
 $("btnResetCfg").addEventListener("click", () => {
   config = JSON.parse(JSON.stringify(DEFAULT_CONFIG));
   $("config").value = JSON.stringify(DEFAULT_CONFIG, null, 2);
   $("cfgStatus").textContent = "已恢复示例配置";
+  refreshSendCmds();
   refreshTrendFields();
+  refreshCmdPresets();
 });
 
 // ---------- 流式拆帧：用 src/framing.js 的模块（build.py 打包进来），无长度字段的配置也能拆 ----------
@@ -405,6 +429,7 @@ $("btnCsvImport").addEventListener("click", () => {
     $("csvStatus").textContent = "导入成功，共 " + Object.keys(cfg.commands).length + " 条命令，已填入第 5 块，可继续修改";
     refreshSendCmds();
     refreshTrendFields();
+    refreshCmdPresets();
   } catch (e) { $("csvStatus").textContent = "导入失败：" + e.message; }
 });
 $("btnXlsxImport").addEventListener("click", async () => {
@@ -421,6 +446,7 @@ $("btnXlsxImport").addEventListener("click", async () => {
     $("csvStatus").textContent = "导入成功，共 " + Object.keys(cfg.commands).length + " 条命令，已填入第 5 块，可继续修改";
     refreshSendCmds();
     refreshTrendFields();
+    refreshCmdPresets();
   } catch (e) { $("csvStatus").textContent = "导入失败：" + e.message; }
 });
 
@@ -518,7 +544,9 @@ function libRender() {
       config = JSON.parse(JSON.stringify(item.config));
       $("config").value = JSON.stringify(config, null, 2);
       $("cfgStatus").textContent = "已切换到协议库配置：" + item.name;
+      refreshSendCmds();
       refreshTrendFields();
+      refreshCmdPresets();
     });
     const btnDel = document.createElement("button");
     btnDel.textContent = "删除";
@@ -570,6 +598,7 @@ function loadPreset(p) {
   $("cfgStatus").textContent = "已载入示例配置（校验通过）：" + p.name;
   refreshSendCmds();
   refreshTrendFields();
+  refreshCmdPresets();
   fillSendTemplate();
   try {
     const demo = encodeFrame(config, p.demoCmd, p.demoValues);
@@ -628,6 +657,158 @@ $("trendWindow").addEventListener("change", () => {
 });
 $("btnTrendClear").addEventListener("click", () => { resetTrend(trendSeries); drawTrend(); });
 refreshTrendFields();
+
+// ---------- 命令预置与定时发送 ----------
+// 预置存在本机 localStorage；发送走与第 9 块同一条路：优先串口、其次蓝牙、都没连就只拼帧显示。
+// 循环发送走 createScheduler，发送中途出错（比如设备断开）自动停掉并提示；换配置后命令没了的预置会标出来、发不了。
+const CMD_PRESET_KEY = "protocolToolCmdPresetsV1";
+let cmdPresets = [];
+let presetCounts = {}; // id -> 本页内已发次数
+const cmdScheduler = createScheduler();
+function cmdPresetLoad() {
+  try {
+    const raw = localStorage.getItem(CMD_PRESET_KEY);
+    if (!raw) return;
+    const { presets, skipped } = parsePresets(raw);
+    cmdPresets = presets;
+    if (skipped) $("cmdPresetStatus").textContent = "已忽略 " + skipped + " 条损坏的预置";
+  } catch (e) { cmdPresets = []; }
+}
+function cmdPresetSave() { localStorage.setItem(CMD_PRESET_KEY, serializePresets(cmdPresets)); }
+function refreshPresetCmdOptions() {
+  const sel = $("presetCmd");
+  const prev = sel.value;
+  sel.innerHTML = "";
+  for (const [key, cmd] of Object.entries(config.commands || {})) {
+    const opt = document.createElement("option");
+    opt.value = key; opt.textContent = key + " " + (cmd.name || "");
+    sel.appendChild(opt);
+  }
+  if (prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
+}
+function refreshCmdPresets() { refreshPresetCmdOptions(); renderCmdPresets(); }
+function fillPresetTemplate() {
+  const cmd = (config.commands || {})[$("presetCmd").value];
+  if (!cmd) return;
+  const obj = {};
+  for (const f of cmd.fields) {
+    if (f.type === "bits") obj[f.name] = [];
+    else if (f.type === "enum") obj[f.name] = f.choices ? Object.values(f.choices)[0] : 0;
+    else if (f.type === "bytes") obj[f.name] = new Array(f.size || 1).fill(0);
+    else obj[f.name] = 0;
+  }
+  $("presetVals").value = JSON.stringify(obj, null, 2);
+}
+$("btnPresetFill").addEventListener("click", fillPresetTemplate);
+$("btnPresetUseSend").addEventListener("click", () => { $("presetVals").value = $("sendVals").value; });
+$("btnPresetSave").addEventListener("click", () => {
+  let values;
+  try { values = JSON.parse($("presetVals").value || "{}"); }
+  catch (e) { $("presetFormStatus").textContent = "字段值 JSON 有误：" + e.message; return; }
+  const preset = createPreset({ name: $("presetName").value.trim(), command: $("presetCmd").value, values, intervalMs: Number($("presetInterval").value) });
+  const errs = validatePreset(config, preset);
+  if (errs.length) { $("presetFormStatus").textContent = "保存失败：" + errs.join("；"); return; }
+  cmdPresets.push(preset);
+  cmdPresetSave();
+  $("presetFormStatus").textContent = "已保存预置「" + preset.name + "」";
+  $("presetName").value = "";
+  renderCmdPresets();
+});
+async function transmitBuilt(bytes) {
+  lastBuilt = bytes;
+  $("sendHex").textContent = toHex(bytes);
+  if (serialWriter) {
+    try { await serialWriter.write(new Uint8Array(bytes)); return "已通过串口发出 " + bytes.length + " 字节"; }
+    catch (e) { throw new Error("串口发送失败：" + e.message); }
+  }
+  if (bleWriter) {
+    try { await bleWriter.writeValue(new Uint8Array(bytes)); return "已通过蓝牙发出 " + bytes.length + " 字节"; }
+    catch (e) { throw new Error("蓝牙发送失败：" + e.message); }
+  }
+  return "已拼帧（未连接串口/蓝牙，先连设备再发）";
+}
+async function sendPresetOnce(preset) {
+  const errs = validatePreset(config, preset);
+  if (errs.length) { $("cmdPresetStatus").textContent = "预置「" + preset.name + "」不可用：" + errs[0]; return; }
+  try {
+    const bytes = buildPresetFrame(config, preset, encodeFrame);
+    const msg = await transmitBuilt(bytes);
+    presetCounts[preset.id] = (presetCounts[preset.id] || 0) + 1;
+    $("sendStatus").textContent = msg;
+    $("cmdPresetStatus").textContent = "预置「" + preset.name + "」" + msg + "（本页累计 " + presetCounts[preset.id] + " 次）";
+    renderCmdPresets();
+  } catch (e) { $("cmdPresetStatus").textContent = "预置「" + preset.name + "」发送失败：" + e.message; }
+}
+function renderCmdPresets() {
+  const box = $("cmdPresetList");
+  if (!cmdPresets.length) { box.innerHTML = '<span class="muted">还没有预置。上面填好名称、命令、字段值和间隔，点“保存预置”。</span>'; return; }
+  box.innerHTML = "";
+  cmdPresets.forEach(p => {
+    const errs = validatePreset(config, p);
+    const running = cmdScheduler.isRunning(p.id);
+    const row = document.createElement("div");
+    row.className = "row";
+    row.style.borderTop = "1px dashed #e2e5ea";
+    row.style.padding = "6px 0";
+    if (running) row.style.background = "#eff6ff";
+    const label = document.createElement("span");
+    label.style.flex = "1";
+    const cmdName = (config.commands || {})[p.command] ? (config.commands[p.command].name || "") : "";
+    label.textContent = `${p.name}　${p.command} ${cmdName}　${p.intervalMs ? "每 " + p.intervalMs + "ms 循环" : "只手动"}${running ? "　● 循环发送中，已发 " + cmdScheduler.sendCount(p.id) + " 次" : (presetCounts[p.id] ? "　已发 " + presetCounts[p.id] + " 次" : "")}`;
+    if (errs.length) {
+      const bad = document.createElement("span");
+      bad.className = "bad";
+      bad.textContent = "　当前配置不可用：" + errs[0];
+      label.appendChild(bad);
+    }
+    row.appendChild(label);
+    const btnOnce = document.createElement("button");
+    btnOnce.textContent = "发送一次";
+    btnOnce.disabled = errs.length > 0;
+    btnOnce.addEventListener("click", () => sendPresetOnce(p));
+    row.appendChild(btnOnce);
+    if (p.intervalMs > 0) {
+      const btnLoop = document.createElement("button");
+      if (running) {
+        btnLoop.textContent = "停止循环";
+        btnLoop.addEventListener("click", () => { cmdScheduler.stop(p.id); $("cmdPresetStatus").textContent = "已停止「" + p.name + "」的循环发送"; renderCmdPresets(); });
+      } else {
+        btnLoop.textContent = "开始循环";
+        btnLoop.disabled = errs.length > 0;
+        btnLoop.addEventListener("click", () => {
+          try {
+            cmdScheduler.start(p, async (preset) => {
+              const bytes = buildPresetFrame(config, preset, encodeFrame);
+              const msg = await transmitBuilt(bytes);
+              presetCounts[preset.id] = (presetCounts[preset.id] || 0) + 1;
+              $("sendStatus").textContent = msg;
+              $("cmdPresetStatus").textContent = "「" + preset.name + "」循环发送中，已发 " + presetCounts[preset.id] + " 次（" + msg + "）";
+            }, (preset, e) => {
+              $("cmdPresetStatus").textContent = "「" + preset.name + "」循环发送已停止：" + e.message;
+              renderCmdPresets();
+            });
+            $("cmdPresetStatus").textContent = "「" + p.name + "」开始循环发送（每 " + p.intervalMs + "ms）";
+            renderCmdPresets();
+          } catch (e) { $("cmdPresetStatus").textContent = "启动失败：" + e.message; }
+        });
+      }
+      row.appendChild(btnLoop);
+    }
+    const btnDel = document.createElement("button");
+    btnDel.textContent = "删除";
+    btnDel.addEventListener("click", () => {
+      cmdScheduler.stop(p.id);
+      cmdPresets = cmdPresets.filter(x => x.id !== p.id);
+      cmdPresetSave();
+      renderCmdPresets();
+    });
+    row.appendChild(btnDel);
+    box.appendChild(row);
+  });
+}
+cmdPresetLoad();
+refreshCmdPresets();
+fillPresetTemplate();
 
 // 打开页面先把演示帧解析出来，让用户立刻看到效果
 render([0xAA, 0x55, 0x07, 0x21, 0xDC, 0x05, 0x6D, 0x01, 0x57, 0x01, 0x88, 0xD2]);

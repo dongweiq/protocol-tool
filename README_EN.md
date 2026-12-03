@@ -17,6 +17,7 @@ The idea of this tool is: **don't standardize the protocol contents, standardize
 - Protocol library: save a tuned config with a name and version note, and teammates can switch to the same protocol with one click
 - Record / replay: the whole bring-up session is recorded and can be replayed later to reproduce a problem
 - Frame builder: the inverse of parsing — fill in field values in the tool and it assembles a complete frame (length and checksum computed automatically), ready to send to the device over serial / Bluetooth without hand-computing bytes
+- Command presets & timed sending: save frequently used commands as one-click buttons, and send them repeatedly on an interval (watchdog / polling scenarios) — minimum interval 100 ms, sends once immediately on start, and stops automatically with a message if sending fails
 - Protocol table import: pick an existing Excel protocol table (.xlsx file) directly, or paste it as CSV, and get a draft protocol config in one click — no need to hand-write a config from scratch
 - Config validation: configs are checked automatically before being applied (duplicate field names, unsupported types, out-of-range bit definitions, …), catching basic mistakes before bring-up
 - Built-in protocol example library: two real protocol presets — Modbus RTU read holding registers and a BLE temperature/humidity sensor — load with one click and parse example frames, no hand-written config needed
@@ -69,6 +70,9 @@ node tests/presets.test.js
 # v0.9 feature tests (English README, kept in sync with the Chinese README)
 node tests/readme.test.js
 
+# v0.10 feature tests (command presets & timed sending)
+node tests/cmdpreset.test.js
+
 # Release regression tests (syntax and integrity of the packaged single file)
 node tests/dist.test.js
 
@@ -82,6 +86,7 @@ python3 build.py   # output: dist/protocol-tool.html
 - `src/encoder.js` frame encoder (the inverse of parsing)
 - `src/recording.js` communication log exporter/importer (hex text / JSON, auto-detects format, same code for export and import)
 - `src/trend.js` numeric field trend (last N frames, statistics, SVG line coordinates, shared by browser and Node)
+- `src/cmdpreset.js` command presets & timed sending (preset validation, frame building, loop scheduler, list serialization, shared by browser and Node)
 - `src/presets.js` built-in protocol example library (Modbus RTU / BLE temperature/humidity sensor presets)
 - `src/framing.js` streaming frame splitter (handles sticky / partial frames and stray bytes; configs without a length field also work)
 - `src/importer.js` CSV protocol table importer (rows -> config, shared by CSV and xlsx)
@@ -95,6 +100,7 @@ python3 build.py   # output: dist/protocol-tool.html
 
 ## Versions
 
+- v0.10: Command presets & timed sending — save frequently used commands as one-click buttons, and send them repeatedly on an interval (watchdog / polling), minimum interval 100 ms, auto-stop on send failure; presets are stored locally, and presets that no longer match the current config are flagged (see CHANGELOG.md)
 - v0.9: English README — the full README is now available in English (README_EN.md), cross-linked with the Chinese README, and a test keeps the two versions' version lists in sync (see CHANGELOG.md)
 - v0.8: Numeric field trend chart — pick a numeric field and draw a line chart of the last 30 / 60 / 120 frames, showing current / min / max (see CHANGELOG.md)
 - v0.7: Communication log export/import — recorded frames can be exported as hex text or JSON files to send to colleagues, who import and replay them to reproduce the issue; broken files report errors with line numbers (see CHANGELOG.md)

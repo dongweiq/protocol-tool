@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>协议解析工具 v0.9 团队版</title>
+<title>协议解析工具 v0.10 团队版</title>
 <style>
   body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; margin: 0; background: #f5f6f8; color: #222; }
   header { background: #1f2733; color: #fff; padding: 12px 16px; font-size: 17px; font-weight: 600; }
@@ -28,7 +28,7 @@
 </style>
 </head>
 <body>
-<header>协议解析工具 <small>v0.9 团队版 · 配置驱动 · 数据只在本机处理</small></header>
+<header>协议解析工具 <small>v0.10 团队版 · 配置驱动 · 数据只在本机处理</small></header>
 <main>
   <section>
     <h3>1. 连接设备（可选，先用模拟或粘贴也能跑通全流程）</h3>
@@ -149,6 +149,26 @@
       <circle id="trendDot" r="4" fill="#2563eb" style="display:none;"></circle>
     </svg>
     <div id="trendStats" class="muted" style="margin-top:6px;">选一个数值字段，收到帧后这里会画最近 N 帧的折线（模拟发送、串口、蓝牙、回放都会进趋势）。</div>
+  </section>
+
+  <section>
+    <h3>12. 命令预置与定时发送（常用命令存成按钮，轮询 / 看门狗不用每次手填）</h3>
+    <div class="muted">先在第 9 块把字段值调好，或直接在这里填；保存后一点就发。间隔填 0 表示只手动发送，填 100 毫秒以上表示按间隔循环发送（启动后立即发一次）。预置存在本机浏览器里，换配置后命令不存在的预置会标出来、发不了。</div>
+    <div class="row" style="margin-top:8px;">
+      <input id="presetName" placeholder="预置名称，如 心跳轮询" style="flex:2;min-width:140px;">
+      <select id="presetCmd" style="flex:1;min-width:140px;"></select>
+      <input id="presetInterval" type="number" min="0" step="100" value="1000" title="循环间隔毫秒，0 表示只手动发送" style="flex:1;min-width:110px;">
+      <span class="hint">间隔毫秒（0=只手动）</span>
+    </div>
+    <textarea id="presetVals" spellcheck="false" style="min-height:70px;margin-top:8px;" placeholder="字段值 JSON，和第 9 块写法一样"></textarea>
+    <div class="row">
+      <button id="btnPresetFill">按所选命令生成字段值模板</button>
+      <button id="btnPresetUseSend">用第 9 块当前字段值</button>
+      <button id="btnPresetSave" class="primary">保存预置</button>
+      <span id="presetFormStatus" class="hint"></span>
+    </div>
+    <div id="cmdPresetList" style="margin-top:8px;"></div>
+    <div id="cmdPresetStatus" class="hint" style="margin-top:6px;"></div>
   </section>
 </main>
 <script>
@@ -1320,6 +1340,183 @@ if (typeof module !== "undefined" && module.exports) {
   };
 }
 
+"use strict";
+// 命令预置与定时发送：常用命令存成按钮，一点就发，还能按间隔循环发送（看门狗/轮询场景）。
+// 浏览器（build.py 打包进单文件）与 Node 测试共用同一份代码。
+// 预置 = { id, name, command, values, intervalMs }：intervalMs 为 0 表示只手动发送，
+// 大于 0 表示循环发送的间隔毫秒（最短 100ms，避免刷爆串口）。
+// 拼帧复用 src/encoder.js 的 encodeFrame，由调用方传入（浏览器里是同脚本的全局函数，
+// Node 测试里传 require 的），本模块不直接依赖它；定时器也可注入，方便测试用假时钟。
+
+const MIN_INTERVAL_MS = 100;
+const MAX_INTERVAL_MS = 3600000; // 1 小时，超过就没意义了
+const CMDPRESET_NUMERIC_TYPES = ["int8", "int16", "int32", "uint8", "uint16", "uint32", "float32"];
+
+// 生成预置 id：p + 时间戳 + 随机后缀，同一毫秒内连点两次也不会撞。
+function newPresetId() {
+  return "p" + Date.now().toString(36) + Math.floor(Math.random() * 0xFFFF).toString(16).padStart(4, "0");
+}
+
+// 新建一条预置：补齐 id、默认 intervalMs 为 0（只手动），其余字段原样保留，校验交给 validatePreset。
+function createPreset(input) {
+  const p = input || {};
+  return {
+    id: typeof p.id === "string" && p.id ? p.id : newPresetId(),
+    name: p.name,
+    command: p.command,
+    values: p.values === undefined ? {} : p.values,
+    intervalMs: p.intervalMs === undefined ? 0 : p.intervalMs,
+  };
+}
+
+// 校验一条预置是否能对当前配置用：返回错误字符串数组，空数组表示通过。
+// 名称、命令、字段名、字段值类型、间隔都逐项检查，错误信息直接给网页显示。
+function validatePreset(config, preset) {
+  const errs = [];
+  if (!preset || typeof preset !== "object") return ["预置不是对象"];
+  if (typeof preset.name !== "string" || !preset.name.trim()) errs.push("预置名称不能为空");
+  const commands = (config && config.commands) || {};
+  const cmd = commands[preset.command];
+  if (!cmd) { errs.push("未定义的命令 " + preset.command); return errs; }
+  if (preset.values === null || typeof preset.values !== "object" || Array.isArray(preset.values)) {
+    errs.push("字段值必须是对象");
+  } else {
+    const fields = cmd.fields || [];
+    const known = new Set(fields.map(f => f.name));
+    for (const key of Object.keys(preset.values)) {
+      if (!known.has(key)) errs.push("命令 " + preset.command + " 没有字段 " + key);
+    }
+    for (const f of fields) {
+      if (!(f.name in preset.values)) continue;
+      const v = preset.values[f.name];
+      if (CMDPRESET_NUMERIC_TYPES.includes(f.type)) {
+        if (typeof v !== "number" || !Number.isFinite(v)) errs.push("字段 " + f.name + " 必须是数字");
+      } else if (f.type === "enum") {
+        const labels = Object.values(f.choices || {});
+        const keys = Object.keys(f.choices || {});
+        if (!(labels.includes(v) || keys.includes(String(v)))) errs.push("字段 " + f.name + " 的枚举值不在可选范围");
+      } else if (f.type === "bits") {
+        const labels = Object.values(f.bits || {});
+        if (!Array.isArray(v) || v.some(x => !labels.includes(x))) errs.push("字段 " + f.name + " 的状态位标签不在可选范围");
+      } else if (f.type === "bytes") {
+        if (!Array.isArray(v) || v.some(x => typeof x !== "number" || x < 0 || x > 255 || !Number.isInteger(x))) {
+          errs.push("字段 " + f.name + " 必须是 0~255 的字节数组");
+        } else if (v.length > (f.size || 0)) {
+          errs.push("字段 " + f.name + " 的字节数超过定义长度 " + f.size);
+        }
+      }
+    }
+  }
+  if (!Number.isInteger(preset.intervalMs) || preset.intervalMs < 0 || preset.intervalMs > MAX_INTERVAL_MS) {
+    errs.push("发送间隔必须是 0~" + MAX_INTERVAL_MS + " 的整数毫秒");
+  } else if (preset.intervalMs > 0 && preset.intervalMs < MIN_INTERVAL_MS) {
+    errs.push("循环发送间隔最短 " + MIN_INTERVAL_MS + " 毫秒");
+  }
+  return errs;
+}
+
+// 用预置拼出一帧：先校验，非法直接抛错（错误信息就是 validatePreset 的第一条）。
+function buildPresetFrame(config, preset, encodeFn) {
+  const errs = validatePreset(config, preset);
+  if (errs.length) throw new Error(errs[0]);
+  if (typeof encodeFn !== "function") throw new Error("缺少拼帧函数");
+  return encodeFn(config, preset.command, preset.values);
+}
+
+// 定时发送调度器：管一组正在循环的预置。
+// timers 可注入 {setInterval, clearInterval}（测试用假时钟或默认全局定时器）。
+// start 时立即发一次，之后每 intervalMs 发一次；上一轮还没发完时跳过本轮，避免堆积；
+// 发送函数抛错或返回 rejected Promise 时自动停掉这条预置并回调 onError（比如设备断开了）。
+function createScheduler(timers) {
+  const t = timers || { setInterval: globalThis.setInterval, clearInterval: globalThis.clearInterval };
+  const running = new Map(); // id -> { preset, timer, count, busy, sendFn, onError }
+
+  function start(preset, sendFn, onError) {
+    if (!preset || !preset.intervalMs || preset.intervalMs < MIN_INTERVAL_MS) {
+      throw new Error("只能对间隔 ≥ " + MIN_INTERVAL_MS + " 毫秒的预置启动循环发送");
+    }
+    if (running.has(preset.id)) throw new Error("预置 " + (preset.name || preset.id) + " 已在循环发送");
+    if (typeof sendFn !== "function") throw new Error("缺少发送函数");
+    const entry = { preset, timer: null, count: 0, busy: false, sendFn, onError };
+    const tick = () => {
+      if (entry.busy) return;
+      entry.busy = true;
+      let r;
+      try { r = sendFn(preset); } catch (e) { entry.busy = false; fail(e); return; }
+      Promise.resolve(r).then(
+        () => { entry.count++; entry.busy = false; },
+        (e) => { entry.busy = false; fail(e); },
+      );
+      function fail(e) {
+        stop(preset.id);
+        if (typeof onError === "function") onError(preset, e);
+      }
+    };
+    entry.timer = t.setInterval(tick, preset.intervalMs);
+    running.set(preset.id, entry);
+    tick(); // 立即发一次，不用等第一个间隔
+    return entry;
+  }
+
+  function stop(presetId) {
+    const entry = running.get(presetId);
+    if (!entry) return false;
+    t.clearInterval(entry.timer);
+    running.delete(presetId);
+    return true;
+  }
+
+  function stopAll() {
+    for (const id of [...running.keys()]) stop(id);
+  }
+
+  function isRunning(presetId) { return running.has(presetId); }
+  function runningIds() { return [...running.keys()]; }
+  function sendCount(presetId) {
+    const entry = running.get(presetId);
+    return entry ? entry.count : 0;
+  }
+
+  return { start, stop, stopAll, isRunning, runningIds, sendCount };
+}
+
+// 预置列表序列化：localStorage 存取用同一份逻辑，浏览器与测试共用。
+function serializePresets(list) {
+  return JSON.stringify(Array.isArray(list) ? list : []);
+}
+
+// 解析存下来的预置列表：结构不对的条目跳过并计数，整体不是 JSON 数组时直接抛错。
+function parsePresets(text) {
+  const raw = JSON.parse(text);
+  if (!Array.isArray(raw)) throw new Error("预置列表必须是 JSON 数组");
+  const presets = [];
+  let skipped = 0;
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) { skipped++; continue; }
+    if (typeof item.id !== "string" || !item.id) { skipped++; continue; }
+    if (typeof item.name !== "string" || !item.name.trim()) { skipped++; continue; }
+    if (typeof item.command !== "string" || !item.command) { skipped++; continue; }
+    if (item.values === null || typeof item.values !== "object" || Array.isArray(item.values)) { skipped++; continue; }
+    if (!Number.isInteger(item.intervalMs) || item.intervalMs < 0) { skipped++; continue; }
+    presets.push({
+      id: item.id,
+      name: item.name,
+      command: item.command,
+      values: item.values,
+      intervalMs: item.intervalMs,
+    });
+  }
+  return { presets, skipped };
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = {
+    MIN_INTERVAL_MS, MAX_INTERVAL_MS,
+    newPresetId, createPreset, validatePreset, buildPresetFrame,
+    createScheduler, serializePresets, parsePresets,
+  };
+}
+
 const PRESET_CONFIGS = {
   "modbus-rtu": {
     "commandField": {
@@ -1580,13 +1777,16 @@ $("btnApply").addEventListener("click", () => {
     $("cfgStatus").textContent = "配置已应用（校验通过）：" + (config.name || "未命名");
     refreshSendCmds();
     refreshTrendFields();
+    refreshCmdPresets();
   } catch (e) { $("cfgStatus").textContent = "配置 JSON 有误：" + e.message; }
 });
 $("btnResetCfg").addEventListener("click", () => {
   config = JSON.parse(JSON.stringify(DEFAULT_CONFIG));
   $("config").value = JSON.stringify(DEFAULT_CONFIG, null, 2);
   $("cfgStatus").textContent = "已恢复示例配置";
+  refreshSendCmds();
   refreshTrendFields();
+  refreshCmdPresets();
 });
 
 // ---------- 流式拆帧：用 src/framing.js 的模块（build.py 打包进来），无长度字段的配置也能拆 ----------
@@ -1661,6 +1861,7 @@ $("btnCsvImport").addEventListener("click", () => {
     $("csvStatus").textContent = "导入成功，共 " + Object.keys(cfg.commands).length + " 条命令，已填入第 5 块，可继续修改";
     refreshSendCmds();
     refreshTrendFields();
+    refreshCmdPresets();
   } catch (e) { $("csvStatus").textContent = "导入失败：" + e.message; }
 });
 $("btnXlsxImport").addEventListener("click", async () => {
@@ -1677,6 +1878,7 @@ $("btnXlsxImport").addEventListener("click", async () => {
     $("csvStatus").textContent = "导入成功，共 " + Object.keys(cfg.commands).length + " 条命令，已填入第 5 块，可继续修改";
     refreshSendCmds();
     refreshTrendFields();
+    refreshCmdPresets();
   } catch (e) { $("csvStatus").textContent = "导入失败：" + e.message; }
 });
 
@@ -1774,7 +1976,9 @@ function libRender() {
       config = JSON.parse(JSON.stringify(item.config));
       $("config").value = JSON.stringify(config, null, 2);
       $("cfgStatus").textContent = "已切换到协议库配置：" + item.name;
+      refreshSendCmds();
       refreshTrendFields();
+      refreshCmdPresets();
     });
     const btnDel = document.createElement("button");
     btnDel.textContent = "删除";
@@ -1826,6 +2030,7 @@ function loadPreset(p) {
   $("cfgStatus").textContent = "已载入示例配置（校验通过）：" + p.name;
   refreshSendCmds();
   refreshTrendFields();
+  refreshCmdPresets();
   fillSendTemplate();
   try {
     const demo = encodeFrame(config, p.demoCmd, p.demoValues);
@@ -1884,6 +2089,158 @@ $("trendWindow").addEventListener("change", () => {
 });
 $("btnTrendClear").addEventListener("click", () => { resetTrend(trendSeries); drawTrend(); });
 refreshTrendFields();
+
+// ---------- 命令预置与定时发送 ----------
+// 预置存在本机 localStorage；发送走与第 9 块同一条路：优先串口、其次蓝牙、都没连就只拼帧显示。
+// 循环发送走 createScheduler，发送中途出错（比如设备断开）自动停掉并提示；换配置后命令没了的预置会标出来、发不了。
+const CMD_PRESET_KEY = "protocolToolCmdPresetsV1";
+let cmdPresets = [];
+let presetCounts = {}; // id -> 本页内已发次数
+const cmdScheduler = createScheduler();
+function cmdPresetLoad() {
+  try {
+    const raw = localStorage.getItem(CMD_PRESET_KEY);
+    if (!raw) return;
+    const { presets, skipped } = parsePresets(raw);
+    cmdPresets = presets;
+    if (skipped) $("cmdPresetStatus").textContent = "已忽略 " + skipped + " 条损坏的预置";
+  } catch (e) { cmdPresets = []; }
+}
+function cmdPresetSave() { localStorage.setItem(CMD_PRESET_KEY, serializePresets(cmdPresets)); }
+function refreshPresetCmdOptions() {
+  const sel = $("presetCmd");
+  const prev = sel.value;
+  sel.innerHTML = "";
+  for (const [key, cmd] of Object.entries(config.commands || {})) {
+    const opt = document.createElement("option");
+    opt.value = key; opt.textContent = key + " " + (cmd.name || "");
+    sel.appendChild(opt);
+  }
+  if (prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
+}
+function refreshCmdPresets() { refreshPresetCmdOptions(); renderCmdPresets(); }
+function fillPresetTemplate() {
+  const cmd = (config.commands || {})[$("presetCmd").value];
+  if (!cmd) return;
+  const obj = {};
+  for (const f of cmd.fields) {
+    if (f.type === "bits") obj[f.name] = [];
+    else if (f.type === "enum") obj[f.name] = f.choices ? Object.values(f.choices)[0] : 0;
+    else if (f.type === "bytes") obj[f.name] = new Array(f.size || 1).fill(0);
+    else obj[f.name] = 0;
+  }
+  $("presetVals").value = JSON.stringify(obj, null, 2);
+}
+$("btnPresetFill").addEventListener("click", fillPresetTemplate);
+$("btnPresetUseSend").addEventListener("click", () => { $("presetVals").value = $("sendVals").value; });
+$("btnPresetSave").addEventListener("click", () => {
+  let values;
+  try { values = JSON.parse($("presetVals").value || "{}"); }
+  catch (e) { $("presetFormStatus").textContent = "字段值 JSON 有误：" + e.message; return; }
+  const preset = createPreset({ name: $("presetName").value.trim(), command: $("presetCmd").value, values, intervalMs: Number($("presetInterval").value) });
+  const errs = validatePreset(config, preset);
+  if (errs.length) { $("presetFormStatus").textContent = "保存失败：" + errs.join("；"); return; }
+  cmdPresets.push(preset);
+  cmdPresetSave();
+  $("presetFormStatus").textContent = "已保存预置「" + preset.name + "」";
+  $("presetName").value = "";
+  renderCmdPresets();
+});
+async function transmitBuilt(bytes) {
+  lastBuilt = bytes;
+  $("sendHex").textContent = toHex(bytes);
+  if (serialWriter) {
+    try { await serialWriter.write(new Uint8Array(bytes)); return "已通过串口发出 " + bytes.length + " 字节"; }
+    catch (e) { throw new Error("串口发送失败：" + e.message); }
+  }
+  if (bleWriter) {
+    try { await bleWriter.writeValue(new Uint8Array(bytes)); return "已通过蓝牙发出 " + bytes.length + " 字节"; }
+    catch (e) { throw new Error("蓝牙发送失败：" + e.message); }
+  }
+  return "已拼帧（未连接串口/蓝牙，先连设备再发）";
+}
+async function sendPresetOnce(preset) {
+  const errs = validatePreset(config, preset);
+  if (errs.length) { $("cmdPresetStatus").textContent = "预置「" + preset.name + "」不可用：" + errs[0]; return; }
+  try {
+    const bytes = buildPresetFrame(config, preset, encodeFrame);
+    const msg = await transmitBuilt(bytes);
+    presetCounts[preset.id] = (presetCounts[preset.id] || 0) + 1;
+    $("sendStatus").textContent = msg;
+    $("cmdPresetStatus").textContent = "预置「" + preset.name + "」" + msg + "（本页累计 " + presetCounts[preset.id] + " 次）";
+    renderCmdPresets();
+  } catch (e) { $("cmdPresetStatus").textContent = "预置「" + preset.name + "」发送失败：" + e.message; }
+}
+function renderCmdPresets() {
+  const box = $("cmdPresetList");
+  if (!cmdPresets.length) { box.innerHTML = '<span class="muted">还没有预置。上面填好名称、命令、字段值和间隔，点“保存预置”。</span>'; return; }
+  box.innerHTML = "";
+  cmdPresets.forEach(p => {
+    const errs = validatePreset(config, p);
+    const running = cmdScheduler.isRunning(p.id);
+    const row = document.createElement("div");
+    row.className = "row";
+    row.style.borderTop = "1px dashed #e2e5ea";
+    row.style.padding = "6px 0";
+    if (running) row.style.background = "#eff6ff";
+    const label = document.createElement("span");
+    label.style.flex = "1";
+    const cmdName = (config.commands || {})[p.command] ? (config.commands[p.command].name || "") : "";
+    label.textContent = `${p.name}　${p.command} ${cmdName}　${p.intervalMs ? "每 " + p.intervalMs + "ms 循环" : "只手动"}${running ? "　● 循环发送中，已发 " + cmdScheduler.sendCount(p.id) + " 次" : (presetCounts[p.id] ? "　已发 " + presetCounts[p.id] + " 次" : "")}`;
+    if (errs.length) {
+      const bad = document.createElement("span");
+      bad.className = "bad";
+      bad.textContent = "　当前配置不可用：" + errs[0];
+      label.appendChild(bad);
+    }
+    row.appendChild(label);
+    const btnOnce = document.createElement("button");
+    btnOnce.textContent = "发送一次";
+    btnOnce.disabled = errs.length > 0;
+    btnOnce.addEventListener("click", () => sendPresetOnce(p));
+    row.appendChild(btnOnce);
+    if (p.intervalMs > 0) {
+      const btnLoop = document.createElement("button");
+      if (running) {
+        btnLoop.textContent = "停止循环";
+        btnLoop.addEventListener("click", () => { cmdScheduler.stop(p.id); $("cmdPresetStatus").textContent = "已停止「" + p.name + "」的循环发送"; renderCmdPresets(); });
+      } else {
+        btnLoop.textContent = "开始循环";
+        btnLoop.disabled = errs.length > 0;
+        btnLoop.addEventListener("click", () => {
+          try {
+            cmdScheduler.start(p, async (preset) => {
+              const bytes = buildPresetFrame(config, preset, encodeFrame);
+              const msg = await transmitBuilt(bytes);
+              presetCounts[preset.id] = (presetCounts[preset.id] || 0) + 1;
+              $("sendStatus").textContent = msg;
+              $("cmdPresetStatus").textContent = "「" + preset.name + "」循环发送中，已发 " + presetCounts[preset.id] + " 次（" + msg + "）";
+            }, (preset, e) => {
+              $("cmdPresetStatus").textContent = "「" + preset.name + "」循环发送已停止：" + e.message;
+              renderCmdPresets();
+            });
+            $("cmdPresetStatus").textContent = "「" + p.name + "」开始循环发送（每 " + p.intervalMs + "ms）";
+            renderCmdPresets();
+          } catch (e) { $("cmdPresetStatus").textContent = "启动失败：" + e.message; }
+        });
+      }
+      row.appendChild(btnLoop);
+    }
+    const btnDel = document.createElement("button");
+    btnDel.textContent = "删除";
+    btnDel.addEventListener("click", () => {
+      cmdScheduler.stop(p.id);
+      cmdPresets = cmdPresets.filter(x => x.id !== p.id);
+      cmdPresetSave();
+      renderCmdPresets();
+    });
+    row.appendChild(btnDel);
+    box.appendChild(row);
+  });
+}
+cmdPresetLoad();
+refreshCmdPresets();
+fillPresetTemplate();
 
 // 打开页面先把演示帧解析出来，让用户立刻看到效果
 render([0xAA, 0x55, 0x07, 0x21, 0xDC, 0x05, 0x6D, 0x01, 0x57, 0x01, 0x88, 0xD2]);
