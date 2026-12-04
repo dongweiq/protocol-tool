@@ -3,7 +3,7 @@
 // 浏览器（build.py 打包进单文件）与 Node 测试共用同一份代码。
 // 解析值是 parseFrame 算好的缩放后值（field.value），趋势模块只负责收数、留最近 N 个、算成 SVG 折线。
 
-const NUMERIC_TYPES = ["int8", "int16", "int32", "uint8", "uint16", "uint32", "float32"];
+const NUMERIC_TYPES = ["int8", "int16", "int32", "uint8", "uint16", "uint32", "float32", "number"]; // number 是 ASCII 行协议（v1.1）的十进制字段
 const DEFAULT_WINDOW = 60;
 
 // 从配置里列出能画趋势的数值字段（枚举、状态位、原始字节不算数值）。

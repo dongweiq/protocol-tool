@@ -21,6 +21,7 @@ The idea of this tool is: **don't standardize the protocol contents, standardize
 - Protocol table import: pick an existing Excel protocol table (.xlsx file) directly, or paste it as CSV, and get a draft protocol config in one click — no need to hand-write a config from scratch
 - Config validation: configs are checked automatically before being applied (duplicate field names, unsupported types, out-of-range bit definitions, …), catching basic mistakes before bring-up
 - Built-in protocol example library: two real protocol presets — Modbus RTU read holding registers and a BLE temperature/humidity sensor — load with one click and parse example frames, no hand-written config needed
+- ASCII line protocols: config format v1.1 supports newline-terminated text lines, such as GPS NMEA $GPGGA sentences and key=value lines; NMEA XOR checksum, empty fields, and line-based splitting are handled, and the example library has two ready-made ASCII configs ($GPGGA / key=value temperature-humidity sensor)
 - Numeric field trend chart: pick a numeric field and watch a live line chart of the last 30 / 60 / 120 frames with current / min / max, so sensor tuning doesn't need a second tool
 - Simulated device: with no hardware at hand, the tool generates data frames from the current config to exercise the whole flow
 
@@ -41,7 +42,7 @@ No installation, no server:
 See [docs/config-format-v1.md](docs/config-format-v1.md).
 The field model borrows signal definitions from cantools (endianness, scale, offset, units, enums, bit definitions), and command-based branching borrows the switch-on idea from Kaitai Struct; the engine itself is an original implementation.
 
-Example config: [examples/robot-status.json](examples/robot-status.json); the built-in example library also has [examples/modbus-rtu-read-registers.json](examples/modbus-rtu-read-registers.json) (Modbus RTU read holding registers response) and [examples/ble-sensor.json](examples/ble-sensor.json) (BLE temperature/humidity sensor)
+Example config: [examples/robot-status.json](examples/robot-status.json); the built-in example library also has [examples/modbus-rtu-read-registers.json](examples/modbus-rtu-read-registers.json) (Modbus RTU read holding registers response) and [examples/ble-sensor.json](examples/ble-sensor.json) (BLE temperature/humidity sensor), plus the v1.1 ASCII line protocol examples [examples/gpgga.json](examples/gpgga.json) (GPS NMEA $GPGGA sentence) and [examples/kv-sensor.json](examples/kv-sensor.json) (key=value temperature-humidity lines)
 
 ## Development & testing
 
@@ -73,6 +74,9 @@ node tests/readme.test.js
 # v0.10 feature tests (command presets & timed sending)
 node tests/cmdpreset.test.js
 
+# v0.11 feature tests (ASCII line protocols v1.1: $GPGGA / key=value lines)
+node tests/ascii.test.js
+
 # Release regression tests (syntax and integrity of the packaged single file)
 node tests/dist.test.js
 
@@ -82,6 +86,7 @@ python3 build.py   # output: dist/protocol-tool.html
 
 ## Directory structure
 
+- `src/ascii.js` ASCII line protocols (config format v1.1: parsing, line building, and line splitting for NMEA $GPGGA / key=value lines, shared by browser and Node)
 - `src/parser.js` protocol parsing engine (shared by browser and Node)
 - `src/encoder.js` frame encoder (the inverse of parsing)
 - `src/recording.js` communication log exporter/importer (hex text / JSON, auto-detects format, same code for export and import)
@@ -100,6 +105,7 @@ python3 build.py   # output: dist/protocol-tool.html
 
 ## Versions
 
+- v0.11: ASCII line protocols (config format v1.1) — newline-terminated text lines can now be parsed: GPS NMEA $GPGGA sentences (comma-separated, $ prefix, *HH XOR checksum) and key=value lines; empty fields parse as null, serial byte streams are split into lines automatically; two ASCII presets added to the example library; three-platform code generation does not support ASCII configs yet and says so instead of generating wrong code, while Markdown documents generate normally (see CHANGELOG.md)
 - v0.10: Command presets & timed sending — save frequently used commands as one-click buttons, and send them repeatedly on an interval (watchdog / polling), minimum interval 100 ms, auto-stop on send failure; presets are stored locally, and presets that no longer match the current config are flagged (see CHANGELOG.md)
 - v0.9: English README — the full README is now available in English (README_EN.md), cross-linked with the Chinese README, and a test keeps the two versions' version lists in sync (see CHANGELOG.md)
 - v0.8: Numeric field trend chart — pick a numeric field and draw a line chart of the last 30 / 60 / 120 frames, showing current / min / max (see CHANGELOG.md)

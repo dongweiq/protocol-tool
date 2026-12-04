@@ -25,6 +25,22 @@ const PRESET_META = [
     demoCmd: "0x31",
     demoValues: { "温度": 23.45, "湿度": 56.78, "电量": 87, "状态位": ["充电"] },
   },
+  {
+    id: "gpgga",
+    file: "gpgga.json",
+    name: "GPS NMEA $GPGGA 定位语句",
+    desc: "标准 NMEA 0183 定位语句：逗号分隔、$ 开头、行尾 *47 是异或校验。UTC 时间、经纬度、定位质量、卫星数、海拔都能直接解析，空字段（如没定位）记为 null 不报错。",
+    demoCmd: "GPGGA",
+    demoValues: { "UTC 时间": "123519", "纬度": 4807.038, "纬度半球": "N", "经度": 1131, "经度半球": "E", "定位质量": "GPS 定位", "卫星数": 8, "水平精度": 0.9, "海拔": 545.4, "海拔单位": "M", "大地水准面差距": 46.9, "水准面单位": "M", "差分数据龄期": "", "差分站 ID": "" },
+  },
+  {
+    id: "kv-sensor",
+    file: "kv-sensor.json",
+    name: "温湿度传感器（key=value 行）",
+    desc: "简单的 key=value 文本行：TYPE=STATUS 标识命令，TEMP / HUM / BAT 是字段；TYPE=ALARM 是一条告警命令。很多透传模块和调试串口输出都是这种格式。",
+    demoCmd: "STATUS",
+    demoValues: { "温度": 23.5, "湿度": 53.3, "电量": 87 },
+  },
 ];
 
 function buildPresets(configsById) {
@@ -38,6 +54,8 @@ if (typeof module !== "undefined" && module.exports) {
     loadPresets: () => buildPresets({
       "modbus-rtu": require("../examples/modbus-rtu-read-registers.json"),
       "ble-sensor": require("../examples/ble-sensor.json"),
+      "gpgga": require("../examples/gpgga.json"),
+      "kv-sensor": require("../examples/kv-sensor.json"),
     }),
   };
 }

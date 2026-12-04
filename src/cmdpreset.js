@@ -8,7 +8,7 @@
 
 const MIN_INTERVAL_MS = 100;
 const MAX_INTERVAL_MS = 3600000; // 1 小时，超过就没意义了
-const CMDPRESET_NUMERIC_TYPES = ["int8", "int16", "int32", "uint8", "uint16", "uint32", "float32"];
+const CMDPRESET_NUMERIC_TYPES = ["int8", "int16", "int32", "uint8", "uint16", "uint32", "float32", "number"]; // number 是 ASCII 行协议（v1.1）的十进制字段
 
 // 生成预置 id：p + 时间戳 + 随机后缀，同一毫秒内连点两次也不会撞。
 function newPresetId() {
@@ -49,6 +49,8 @@ function validatePreset(config, preset) {
       const v = preset.values[f.name];
       if (CMDPRESET_NUMERIC_TYPES.includes(f.type)) {
         if (typeof v !== "number" || !Number.isFinite(v)) errs.push("字段 " + f.name + " 必须是数字");
+      } else if (f.type === "string") {
+        if (typeof v !== "string") errs.push("字段 " + f.name + " 必须是文本");
       } else if (f.type === "enum") {
         const labels = Object.values(f.choices || {});
         const keys = Object.keys(f.choices || {});

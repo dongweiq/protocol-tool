@@ -4,6 +4,23 @@
 
 const CG_TYPE_SIZE = { uint8: 1, int8: 1, uint16: 2, int16: 2, uint32: 4, int32: 4, float32: 4, enum: 1, bits: 1 };
 
+// ASCII 行协议（v1.1）配置暂不支持生成 JS / Python / C 解析代码：
+// 三端运行时都是按字节偏移解析二进制帧的，行文本解析是另一套逻辑，
+// 悄悄生成会是错代码，所以直接报错；Markdown 文档支持 ASCII，见 generateMarkdown。
+// 浏览器里 isAsciiConfig 是同脚本的全局函数，Node 里 require 同目录模块。
+function assertNotAscii(config, kind) {
+  let isAscii = false;
+  if (typeof isAsciiConfig === "function") isAscii = isAsciiConfig(config);
+  else if (typeof require === "function") isAscii = require("./ascii.js").isAsciiConfig(config);
+  if (isAscii) throw new Error(`ASCII 行协议配置（v1.1）暂不支持生成${kind}解析代码，网页工具的解析、拼帧、拆帧与 Markdown 文档可用`);
+}
+
+function isAsciiCfg(config) {
+  if (typeof isAsciiConfig === "function") return isAsciiConfig(config);
+  if (typeof require === "function") return require("./ascii.js").isAsciiConfig(config);
+  return !!(config && config.frame && config.frame.kind === "ascii");
+}
+
 function fieldSize(f) { return f.type === "bytes" ? f.size : CG_TYPE_SIZE[f.type]; }
 
 function layout(config, cmd) {
@@ -16,6 +33,7 @@ function layout(config, cmd) {
 }
 
 function generateMarkdown(config) {
+  if (isAsciiCfg(config)) return generateMarkdownAscii(config);
   const lines = [];
   lines.push(`# ${config.name || "协议文档"}`);
   lines.push("");
@@ -40,6 +58,46 @@ function generateMarkdown(config) {
       if (f.type === "bits") note = Object.entries(f.bits || {}).map(([v, l]) => `bit${v}=${l}`).join("，");
       lines.push(`| ${f.name} | ${f.byteOffset} | ${f.size} | ${f.type} | ${f.endian || "-"} | ${f.scale ?? 1} | ${f.unit || "-"} | ${note} |`);
     }
+    lines.push("");
+  }
+  return lines.join("\n");
+}
+
+// ASCII 行协议的 Markdown 文档：行结构 + 每条命令的字段表（token 位置 / key）。
+function generateMarkdownAscii(config) {
+  const fr = config.frame || {};
+  const mode = fr.mode || "delimited";
+  const lines = [];
+  lines.push(`# ${config.name || "协议文档"}`);
+  lines.push("");
+  lines.push("> 本文档由协议配置自动生成，请勿手工修改。协议有变更时改配置后重新生成。");
+  lines.push("");
+  lines.push("## 行结构（ASCII 行协议，配置格式 v1.1）");
+  lines.push("");
+  lines.push(`- 行模式：${mode === "keyvalue" ? "key=value（每段是 键=值）" : "delimited（分隔符切 token）"}`);
+  lines.push(`- 行尾：${fr.terminator === "\r\n" ? "\\r\\n" : "\\n"}`);
+  if (mode === "delimited") lines.push(`- 分隔符：${fr.delimiter || ","}`);
+  if (fr.prefix) lines.push(`- 行首前缀：${fr.prefix}`);
+  if (mode === "keyvalue") lines.push(`- 键值分隔符：${fr.kvSeparator || "="}`);
+  lines.push(`- 校验：${fr.checksum && fr.checksum.type === "nmea" ? "NMEA（行尾 *HH，行首前缀与 * 之间字符异或）" : "无"}`);
+  const cf = config.commandField || {};
+  lines.push(mode === "keyvalue"
+    ? `- 命令标识：${cf.key || "TYPE"} 的值（如 TYPE=STATUS 表示命令 STATUS）`
+    : `- 命令标识：第 ${cf.token || 0} 个 token（如 GPGGA）`);
+  lines.push("");
+  for (const [key, cmd] of Object.entries(config.commands || {})) {
+    lines.push(`## 命令 ${key}：${cmd.name}`);
+    lines.push("");
+    if (mode === "keyvalue") lines.push("| 字段 | 键 | 类型 | 倍率 | 单位 | 说明 |");
+    else lines.push("| 字段 | token 位置 | 类型 | 倍率 | 单位 | 说明 |");
+    lines.push("| --- | --- | --- | --- | --- | --- |");
+    const base = mode === "keyvalue" ? 0 : (cf.token || 0) + 1;
+    (cmd.fields || []).forEach((f, i) => {
+      let note = "";
+      if (f.type === "enum") note = Object.entries(f.choices || {}).map(([v, l]) => `${v}=${l}`).join("，");
+      const pos = mode === "keyvalue" ? (f.key || f.name) : String(base + i);
+      lines.push(`| ${f.name} | ${pos} | ${f.type} | ${f.scale ?? 1} | ${f.unit || "-"} | ${note} |`);
+    });
     lines.push("");
   }
   return lines.join("\n");
@@ -81,6 +139,7 @@ function parseFrame(bytes){
 if(typeof module!=="undefined"&&module.exports){module.exports={parseFrame};}`;
 
 function generateJS(config) {
+  assertNotAscii(config, "JS");
   return `"use strict";\n// 由协议配置自动生成：${config.name || ""}\nconst CONFIG = ${JSON.stringify(config, null, 2)};\n${JS_RUNTIME}\n`;
 }
 
@@ -136,10 +195,12 @@ def parse_frame(data):
 `;
 
 function generatePython(config) {
+  assertNotAscii(config, "Python");
   return `# 由协议配置自动生成：${config.name || ""}\nimport json\nCONFIG = json.loads(r'''${JSON.stringify(config, null, 2)}''')\n${PY_RUNTIME}\n`;
 }
 
 function generateC(config) {
+  assertNotAscii(config, "C");
   const cs = config.frame.checksum || { type: "none", size: 0 };
   const lines = [];
   lines.push(`/* 由协议配置自动生成：${config.name || ""}`);

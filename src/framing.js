@@ -10,6 +10,15 @@ function getParseFrame() {
   throw new Error("拆帧器需要 parseFrame（无长度字段的配置无法拆帧）");
 }
 
+// ASCII 行协议用 src/ascii.js 的行拆分器（按换行切行），与上面同理：浏览器走全局函数，Node 走 require。
+function getAsciiModule() {
+  if (typeof isAsciiConfig === "function" && typeof createAsciiSplitter === "function") {
+    return { isAsciiConfig, createAsciiSplitter };
+  }
+  if (typeof require === "function") return require("./ascii.js");
+  throw new Error("拆帧器需要 ascii 模块（ASCII 行协议配置无法拆帧）");
+}
+
 function indexOfSub(arr, sub) {
   outer: for (let i = 0; i + sub.length <= arr.length; i++) {
     for (let j = 0; j < sub.length; j++) if (arr[i + j] !== sub[j]) continue outer;
@@ -22,9 +31,17 @@ function createSplitter(configOrFn, onFrame) {
   // config 可传对象，也可传取配置的函数（网页里用户中途换配置时，拆帧按最新配置走）
   const getConfig = typeof configOrFn === "function" ? configOrFn : () => configOrFn;
   let buf = [];
+  let asciiSplitter = null;
   function feed(chunk) {
-    buf.push(...chunk);
     const config = getConfig();
+    // ASCII 行协议配置：字节流按换行切行，每行回调一次（行字节，不含行尾）。
+    if (config && config.frame && config.frame.kind === "ascii") {
+      const ascii = getAsciiModule();
+      if (!asciiSplitter) asciiSplitter = ascii.createAsciiSplitter(getConfig, onFrame);
+      asciiSplitter.feed(chunk);
+      return;
+    }
+    buf.push(...chunk);
     const header = (config.frame && config.frame.header) || [];
     const csSize = (config.frame.checksum && config.frame.checksum.size) || 0;
     const lf = config.frame.lengthField;

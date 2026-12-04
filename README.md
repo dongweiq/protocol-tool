@@ -23,6 +23,7 @@ App、固件、测试三边往往各写一遍解析代码，协议一改就对�
 - 协议文档导入：把现成的 Excel 协议表直接选 .xlsx 文件导入（也可以另存为 CSV 粘进来），一键生成协议配置草稿，团队落地不用从零手写配置
 - 配置校验：应用配置前自动检查（字段重名、类型不支持、位定义越界等），把低级错误拦在联调之前
 - 内置协议示例库：Modbus RTU 读保持寄存器、BLE 温湿度传感器两个真实协议预置，一键载入并解析示例帧，不用从零手写配置
+- ASCII 行协议：配置格式 v1.1 支持以换行结尾的文本行，如 GPS 的 NMEA $GPGGA 语句与 key=value 行；NMEA 异或校验、空字段、按行拆帧都已处理，示例库里有两个现成配置（$GPGGA / key=value 温湿度传感器）
 - 数值字段趋势：选一个数值字段，实时画最近 30 / 60 / 120 帧的折线并显示当前 / 最小 / 最大，调传感器时不用再开另一个工具
 - 模拟设备：没有硬件在手边时，按当前配置自动生成数据帧跑通全流程
 
@@ -44,7 +45,7 @@ App、固件、测试三边往往各写一遍解析代码，协议一改就对�
 字段模型借鉴 cantools 的 signal 定义（大小端、倍率、偏移、单位、枚举、位定义），
 按命令字分支借鉴 Kaitai Struct 的 switch-on 思路，引擎为原创实现。
 
-示例配置：[examples/robot-status.json](examples/robot-status.json)；内置示例库另有 [examples/modbus-rtu-read-registers.json](examples/modbus-rtu-read-registers.json)（Modbus RTU 读保持寄存器响应）、[examples/ble-sensor.json](examples/ble-sensor.json)（BLE 温湿度传感器）
+示例配置：[examples/robot-status.json](examples/robot-status.json)；内置示例库另有 [examples/modbus-rtu-read-registers.json](examples/modbus-rtu-read-registers.json)（Modbus RTU 读保持寄存器响应）、[examples/ble-sensor.json](examples/ble-sensor.json)（BLE 温湿度传感器），以及 v1.1 的 ASCII 行协议示例 [examples/gpgga.json](examples/gpgga.json)（GPS NMEA $GPGGA 定位语句）、[examples/kv-sensor.json](examples/kv-sensor.json)（key=value 温湿度行）
 
 ## 开发与测试
 
@@ -76,6 +77,9 @@ node tests/readme.test.js
 # v0.10 新功能测试（命令预置与定时发送）
 node tests/cmdpreset.test.js
 
+# v0.11 新功能测试（ASCII 行协议 v1.1：$GPGGA / key=value 行）
+node tests/ascii.test.js
+
 # 成品回归测试（打包单文件语法与完整性）
 node tests/dist.test.js
 
@@ -85,6 +89,7 @@ python3 build.py   # 产物在 dist/protocol-tool.html
 
 ## 目录结构
 
+- `src/ascii.js` ASCII 行协议（配置格式 v1.1：NMEA $GPGGA / key=value 行的解析、拼行、行拆帧，浏览器与 Node 共用）
 - `src/parser.js` 协议解析引擎（浏览器与 Node 通用）
 - `src/encoder.js` 拼帧编码器（解析的逆操作）
 - `src/recording.js` 通信记录导出/导入器（hex 文本 / JSON，自动识别格式，导出导入同一份代码）
@@ -103,6 +108,7 @@ python3 build.py   # 产物在 dist/protocol-tool.html
 
 ## 版本
 
+- v0.11：ASCII 行协议（配置格式 v1.1）——以换行结尾的文本行也能解析：GPS NMEA $GPGGA 语句（逗号分隔、$ 开头、*HH 异或校验）与 key=value 行；空字段记为 null、串口字节流按行自动拆帧；示例库新增两个 ASCII 预置；三端代码生成暂不支持 ASCII 配置，点生成时明确提示，Markdown 文档可正常生成（详见 CHANGELOG.md）
 - v0.10：命令预置与定时发送——常用命令存成按钮一点就发，还能按间隔循环发送（看门狗/轮询），间隔最短 100 毫秒，发送失败自动停掉；预置存本机，换配置后失效的预置会标出来（详见 CHANGELOG.md）
 - v0.9：英文版 README——完整英文版 README_EN.md 与中文版互相链接，新增测试保证两版版本列表一致（详见 CHANGELOG.md）
 - v0.8：数值字段趋势小图——选一个数值字段画最近 30 / 60 / 120 帧折线，显示当前 / 最小 / 最大（详见 CHANGELOG.md）

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>协议解析工具 v0.10 团队版</title>
+<title>协议解析工具 v0.11 团队版</title>
 <style>
   body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; margin: 0; background: #f5f6f8; color: #222; }
   header { background: #1f2733; color: #fff; padding: 12px 16px; font-size: 17px; font-weight: 600; }
@@ -28,7 +28,7 @@
 </style>
 </head>
 <body>
-<header>协议解析工具 <small>v0.10 团队版 · 配置驱动 · 数据只在本机处理</small></header>
+<header>协议解析工具 <small>v0.11 团队版 · 配置驱动 · 数据只在本机处理</small></header>
 <main>
   <section>
     <h3>1. 连接设备（可选，先用模拟或粘贴也能跑通全流程）</h3>
@@ -44,6 +44,7 @@
   <section>
     <h3>2. 粘贴一帧十六进制</h3>
     <textarea id="hexIn">AA 55 07 21 DC 05 6D 01 57 01 88 D2</textarea>
+    <div class="muted">当前配置是 ASCII 行协议时，这里直接粘文本行（每行一帧，如 $GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47）。</div>
     <div class="row"><button id="btnParse" class="primary">解析这一帧</button><button id="btnClear">清空记录</button></div>
   </section>
 
@@ -170,10 +171,16 @@
     <div id="cmdPresetList" style="margin-top:8px;"></div>
     <div id="cmdPresetStatus" class="hint" style="margin-top:6px;"></div>
   </section>
+
+  <section>
+    <h3>13. ASCII 行协议（配置格式 v1.1）</h3>
+    <div class="muted">文本行协议不用再按字节数：每行以换行结尾，如 GPS 的 NMEA 语句 $GPGGA,123519,4807.038,N,…,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47（逗号分隔、$ 开头、* 后两位是异或校验），或 TYPE=STATUS,TEMP=23.5,HUM=53.3 这样的 key=value 行。第 10 块示例库里有两个现成的 ASCII 配置，载入后第 2 块直接粘文本行解析；串口 / 蓝牙收到的字节流也会按行自动拆帧，空字段（如没定位）记为 null 不报错。字段类型只有 number（十进制数，可配倍率 / 单位）、string（原文）、enum（文本对照）；第 6 块的三端代码生成暂不支持 ASCII 配置，点生成时会提示，Markdown 文档可以正常生成。</div>
+  </section>
 </main>
 <script>
 /*__CONFIG__*/
 /*__PARSER__*/
+/*__ASCII__*/
 /*__CODEGEN__*/
 /*__ENCODER__*/
 /*__IMPORTER__*/
@@ -200,15 +207,25 @@ $("config").value = JSON.stringify(DEFAULT_CONFIG, null, 2);
 
 function toHex(bytes) { return bytes.map(b => b.toString(16).toUpperCase().padStart(2, "0")).join(" "); }
 
+function escapeHtml(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+// ASCII 行协议配置下拼帧/发送走行文本，否则走二进制帧（encodeFrame）。
+function encodeCurrentConfig(cfg, cmdKey, values) {
+  return isAsciiConfig(cfg) ? encodeAsciiLine(cfg, cmdKey, values) : encodeFrame(cfg, cmdKey, values);
+}
+
 function render(bytes) {
-  const r = parseFrame(config, bytes);
+  const ascii = isAsciiConfig(config);
+  const r = ascii ? parseAsciiBytes(config, bytes) : parseFrame(config, bytes);
   const div = document.createElement("div");
   div.className = "frame";
-  let html = `<span class="raw">${new Date().toLocaleTimeString()}  ${toHex(bytes)}</span>\n`;
-  if (r.commandName) html += `命令：${r.commandName}（${r.command}）  校验：${r.checksumOk ? '<span class="ok">通过</span>' : '<span class="bad">失败</span>'}\n`;
+  let html = `<span class="raw">${new Date().toLocaleTimeString()}  ${ascii ? escapeHtml(asciiBytesToText(bytes)) : toHex(bytes)}</span>\n`;
+  if (r.commandName) html += `命令：${escapeHtml(r.commandName)}（${escapeHtml(r.command)}）  校验：${r.checksumOk ? '<span class="ok">通过</span>' : '<span class="bad">失败</span>'}\n`;
   for (const f of r.fields) {
-    const val = Array.isArray(f.value) ? (f.value.join("、") || "无") : f.value;
-    html += `  ${f.name} = ${val}${f.unit ? " " + f.unit : ""}  <span class="raw">(原始 ${f.raw})</span>\n`;
+    const val = Array.isArray(f.value) ? (f.value.join("、") || "无") : (f.value === null ? "（空）" : f.value);
+    html += `  ${escapeHtml(f.name)} = ${escapeHtml(val)}${f.unit ? " " + escapeHtml(f.unit) : ""}  <span class="raw">(原始 ${escapeHtml(f.raw)})</span>\n`;
   }
   for (const e of r.errors) html += `<span class="bad">  ⚠ ${e}</span>\n`;
   div.innerHTML = html;
@@ -229,6 +246,14 @@ function render(bytes) {
 }
 
 function parseHexInput() {
+  // ASCII 行协议配置：输入框里是文本行，每行一帧。
+  if (isAsciiConfig(config)) {
+    const lines = $("hexIn").value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    if (!lines.length) { alert("粘贴一行 ASCII 文本，如 $GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47"); return; }
+    const enc = new TextEncoder();
+    lines.forEach(l => render([...enc.encode(l)]));
+    return;
+  }
   const parts = $("hexIn").value.trim().split(/[\s,]+/).filter(Boolean);
   const bytes = parts.map(x => parseInt(x, 16));
   if (bytes.some(isNaN)) { alert("有无法识别的十六进制字节，请检查输入"); return; }
@@ -246,6 +271,15 @@ function buildSimFrame() {
   const cmdKey = keys[0];
   const cmd = config.commands[cmdKey];
   const vals = {};
+  // ASCII 行协议：数值字段随机生成，文本字段留空，枚举取第一个标签。
+  if (isAsciiConfig(config)) {
+    cmd.fields.forEach(f => {
+      if (f.type === "enum") vals[f.name] = Object.values(f.choices || {})[0] ?? 0;
+      else if (f.type === "number") vals[f.name] = Math.round((20 + Math.random() * 10) * 10) / 10;
+      else vals[f.name] = "";
+    });
+    try { return encodeAsciiLine(config, cmdKey, vals); } catch (e) { return null; }
+  }
   cmd.fields.forEach((f, i) => {
     if (f.type === "enum") vals[f.name] = Object.values(f.choices || {})[0] ?? 0;
     else if (f.type === "bits") vals[f.name] = Object.entries(f.bits || {}).filter(() => Math.random() < 0.5).map(([, label]) => label);
@@ -468,6 +502,7 @@ function fillSendTemplate() {
     if (f.type === "bits") obj[f.name] = [];
     else if (f.type === "enum") obj[f.name] = f.choices ? Object.values(f.choices)[0] : 0;
     else if (f.type === "bytes") obj[f.name] = new Array(f.size || 1).fill(0);
+    else if (f.type === "string") obj[f.name] = "";
     else obj[f.name] = 0;
   }
   $("sendVals").value = JSON.stringify(obj, null, 2);
@@ -478,9 +513,11 @@ let lastBuilt = null;
 $("btnBuild").addEventListener("click", () => {
   try {
     const vals = JSON.parse($("sendVals").value || "{}");
-    lastBuilt = encodeFrame(config, $("sendCmd").value, vals);
-    $("sendHex").textContent = toHex(lastBuilt);
-    $("sendStatus").textContent = "已拼帧，共 " + lastBuilt.length + " 字节（长度与校验已自动计算）";
+    lastBuilt = encodeCurrentConfig(config, $("sendCmd").value, vals);
+    $("sendHex").textContent = isAsciiConfig(config) ? asciiBytesToText(lastBuilt) : toHex(lastBuilt);
+    $("sendStatus").textContent = isAsciiConfig(config)
+      ? "已拼出行，共 " + lastBuilt.length + " 字节（校验已自动计算）"
+      : "已拼帧，共 " + lastBuilt.length + " 字节（长度与校验已自动计算）";
   } catch (e) { $("sendStatus").textContent = "拼帧失败：" + e.message; }
 });
 $("btnSendSerial").addEventListener("click", async () => {
@@ -505,10 +542,12 @@ document.querySelectorAll("[data-gen]").forEach(btn => {
     try { config = JSON.parse($("config").value); } catch (e) { alert("当前配置 JSON 有误，先修正再生成"); return; }
     const kind = btn.getAttribute("data-gen");
     const base = (config.name || "protocol").replace(/[^\w一-龥-]+/g, "_");
-    if (kind === "js") { $("genOut").value = generateJS(config); genFilename = base + ".parser.js"; }
-    if (kind === "py") { $("genOut").value = generatePython(config); genFilename = base + ".parser.py"; }
-    if (kind === "c") { $("genOut").value = generateC(config); genFilename = base + ".parser.c"; }
-    if (kind === "md") { $("genOut").value = generateMarkdown(config); genFilename = base + ".md"; }
+    try {
+      if (kind === "js") { $("genOut").value = generateJS(config); genFilename = base + ".parser.js"; }
+      if (kind === "py") { $("genOut").value = generatePython(config); genFilename = base + ".parser.py"; }
+      if (kind === "c") { $("genOut").value = generateC(config); genFilename = base + ".parser.c"; }
+      if (kind === "md") { $("genOut").value = generateMarkdown(config); genFilename = base + ".md"; }
+    } catch (e) { alert(e.message); return; }
     $("btnDownload").disabled = false;
   });
 });
@@ -601,8 +640,8 @@ function loadPreset(p) {
   refreshCmdPresets();
   fillSendTemplate();
   try {
-    const demo = encodeFrame(config, p.demoCmd, p.demoValues);
-    $("hexIn").value = toHex(demo);
+    const demo = encodeCurrentConfig(config, p.demoCmd, p.demoValues);
+    $("hexIn").value = isAsciiConfig(config) ? asciiBytesToText(demo) : toHex(demo);
     render(demo);
   } catch (e) { $("cfgStatus").textContent = "示例配置已载入，但示例帧生成失败：" + e.message; }
 }
@@ -695,6 +734,7 @@ function fillPresetTemplate() {
     if (f.type === "bits") obj[f.name] = [];
     else if (f.type === "enum") obj[f.name] = f.choices ? Object.values(f.choices)[0] : 0;
     else if (f.type === "bytes") obj[f.name] = new Array(f.size || 1).fill(0);
+    else if (f.type === "string") obj[f.name] = "";
     else obj[f.name] = 0;
   }
   $("presetVals").value = JSON.stringify(obj, null, 2);
@@ -716,7 +756,7 @@ $("btnPresetSave").addEventListener("click", () => {
 });
 async function transmitBuilt(bytes) {
   lastBuilt = bytes;
-  $("sendHex").textContent = toHex(bytes);
+  $("sendHex").textContent = isAsciiConfig(config) ? asciiBytesToText(bytes) : toHex(bytes);
   if (serialWriter) {
     try { await serialWriter.write(new Uint8Array(bytes)); return "已通过串口发出 " + bytes.length + " 字节"; }
     catch (e) { throw new Error("串口发送失败：" + e.message); }
@@ -731,7 +771,7 @@ async function sendPresetOnce(preset) {
   const errs = validatePreset(config, preset);
   if (errs.length) { $("cmdPresetStatus").textContent = "预置「" + preset.name + "」不可用：" + errs[0]; return; }
   try {
-    const bytes = buildPresetFrame(config, preset, encodeFrame);
+    const bytes = buildPresetFrame(config, preset, encodeCurrentConfig);
     const msg = await transmitBuilt(bytes);
     presetCounts[preset.id] = (presetCounts[preset.id] || 0) + 1;
     $("sendStatus").textContent = msg;
@@ -778,7 +818,7 @@ function renderCmdPresets() {
         btnLoop.addEventListener("click", () => {
           try {
             cmdScheduler.start(p, async (preset) => {
-              const bytes = buildPresetFrame(config, preset, encodeFrame);
+              const bytes = buildPresetFrame(config, preset, encodeCurrentConfig);
               const msg = await transmitBuilt(bytes);
               presetCounts[preset.id] = (presetCounts[preset.id] || 0) + 1;
               $("sendStatus").textContent = msg;

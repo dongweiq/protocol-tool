@@ -16,10 +16,10 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const close = (a, b) => Math.abs(a - b) < 1e-9;
 
 const presets = loadPresets();
-check("示例库有两个预置", presets.length === 2);
+check("示例库有四个预置", presets.length === 4);
 const modbus = presets.find(p => p.id === "modbus-rtu");
 const ble = presets.find(p => p.id === "ble-sensor");
-check("两个预置都有配置、示例命令与示例值", !!(modbus && modbus.config && modbus.demoCmd && modbus.demoValues && ble && ble.config && ble.demoCmd && ble.demoValues));
+check("四个预置都有配置、示例命令与示例值", !!(modbus && modbus.config && modbus.demoCmd && modbus.demoValues && ble && ble.config && ble.demoCmd && ble.demoValues));
 
 // 1. 配置校验都通过
 check("Modbus 配置校验通过", validateConfig(modbus.config).length === 0);
