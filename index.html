@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>协议解析工具 v0.10 团队版</title>
+<title>协议解析工具 v0.11 团队版</title>
 <style>
   body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; margin: 0; background: #f5f6f8; color: #222; }
   header { background: #1f2733; color: #fff; padding: 12px 16px; font-size: 17px; font-weight: 600; }
@@ -28,7 +28,7 @@
 </style>
 </head>
 <body>
-<header>协议解析工具 <small>v0.10 团队版 · 配置驱动 · 数据只在本机处理</small></header>
+<header>协议解析工具 <small>v0.11 团队版 · 配置驱动 · 数据只在本机处理</small></header>
 <main>
   <section>
     <h3>1. 连接设备（可选，先用模拟或粘贴也能跑通全流程）</h3>
@@ -44,6 +44,7 @@
   <section>
     <h3>2. 粘贴一帧十六进制</h3>
     <textarea id="hexIn">AA 55 07 21 DC 05 6D 01 57 01 88 D2</textarea>
+    <div class="muted">当前配置是 ASCII 行协议时，这里直接粘文本行（每行一帧，如 $GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47）。</div>
     <div class="row"><button id="btnParse" class="primary">解析这一帧</button><button id="btnClear">清空记录</button></div>
   </section>
 
@@ -169,6 +170,11 @@
     </div>
     <div id="cmdPresetList" style="margin-top:8px;"></div>
     <div id="cmdPresetStatus" class="hint" style="margin-top:6px;"></div>
+  </section>
+
+  <section>
+    <h3>13. ASCII 行协议（配置格式 v1.1）</h3>
+    <div class="muted">文本行协议不用再按字节数：每行以换行结尾，如 GPS 的 NMEA 语句 $GPGGA,123519,4807.038,N,…,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47（逗号分隔、$ 开头、* 后两位是异或校验），或 TYPE=STATUS,TEMP=23.5,HUM=53.3 这样的 key=value 行。第 10 块示例库里有两个现成的 ASCII 配置，载入后第 2 块直接粘文本行解析；串口 / 蓝牙收到的字节流也会按行自动拆帧，空字段（如没定位）记为 null 不报错。字段类型只有 number（十进制数，可配倍率 / 单位）、string（原文）、enum（文本对照）；第 6 块的三端代码生成暂不支持 ASCII 配置，点生成时会提示，Markdown 文档可以正常生成。</div>
   </section>
 </main>
 <script>
@@ -355,10 +361,258 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 "use strict";
+// ASCII 行协议（配置格式 v1.1）：以换行结尾的文本行，不用按字节数拼帧。
+// 两种行模式：
+// - delimited：分隔符切 token，如 NMEA $GPGGA,123519,4807.038,N,...*47（逗号分隔、$ 开头、* 后两位是异或校验）
+// - keyvalue：每段是 key=value，如 TYPE=STATUS,TEMP=23.5,HUM=53.3（TYPE 的值选命令）
+// 字段类型只有三种：number（十进制数，可配 scale/offset/unit）、string（原文）、enum（文本对照）。
+// 浏览器（build.py 打包进单文件）与 Node 测试共用同一份代码。
+
+const ASCII_FIELD_TYPES = ["number", "string", "enum"];
+const ASCII_MODES = ["delimited", "keyvalue"];
+
+function isAsciiConfig(config) {
+  return !!(config && config.frame && config.frame.kind === "ascii");
+}
+
+function asciiMode(config) {
+  const m = config && config.frame && config.frame.mode;
+  return ASCII_MODES.includes(m) ? m : "delimited";
+}
+
+function asciiTerminator(config) {
+  const t = config && config.frame && config.frame.terminator;
+  return t === "\r\n" ? "\r\n" : "\n";
+}
+
+function asciiDelimiter(config) {
+  const d = config && config.frame && config.frame.delimiter;
+  return typeof d === "string" && d ? d : ",";
+}
+
+function asciiPrefix(config) {
+  const p = config && config.frame && config.frame.prefix;
+  return typeof p === "string" ? p : "";
+}
+
+function asciiChecksumType(config) {
+  const cs = config && config.frame && config.frame.checksum;
+  return (cs && cs.type) || "none";
+}
+
+// NMEA 校验：$ 与 * 之间全部字符按字节异或，结果两位大写十六进制。
+// 标准例句 $GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47 的校验就是 47。
+function nmeaChecksum(text) {
+  let x = 0;
+  for (let i = 0; i < text.length; i++) x ^= text.charCodeAt(i) & 0xFF;
+  return x.toString(16).toUpperCase().padStart(2, "0");
+}
+
+function asciiBytesToText(bytes) {
+  return new TextDecoder().decode(new Uint8Array(bytes || []));
+}
+
+function asciiTextToBytes(text) {
+  return [...new TextEncoder().encode(text)];
+}
+
+// 解析一行文本（不含行尾换行）。返回与 parseFrame 同形的 { ok, errors, fields, command, commandName, raw, checksumOk }，
+// 其中 raw 是行文本，fields 里每项的 offset 是该字段所在的 token 序号。
+function parseAsciiLine(config, line) {
+  const out = { ok: false, errors: [], fields: [], raw: line };
+  if (typeof line !== "string") { out.errors.push("行不是文本"); return out; }
+  let text = line;
+  const prefix = asciiPrefix(config);
+  if (prefix) {
+    if (!text.startsWith(prefix)) { out.errors.push(`行首前缀不符：应以 ${prefix} 开头`); return out; }
+    text = text.slice(prefix.length);
+  }
+  // 校验（目前 ASCII 只支持 nmea / none）
+  const csType = asciiChecksumType(config);
+  if (csType === "nmea") {
+    const star = text.lastIndexOf("*");
+    if (star === -1) { out.errors.push("缺少 NMEA 校验 *HH（行尾应为 * 加两位十六进制）"); return out; }
+    const recv = text.slice(star + 1);
+    if (!/^[0-9a-fA-F]{2}$/.test(recv)) { out.errors.push(`NMEA 校验格式不对：* 后应为两位十六进制，收到 ${recv}`); return out; }
+    const calc = nmeaChecksum(text.slice(0, star));
+    out.checksumOk = calc === recv.toUpperCase();
+    if (!out.checksumOk) out.errors.push(`校验失败：算出 *${calc}，行内 *${recv.toUpperCase()}`);
+    text = text.slice(0, star);
+  } else {
+    out.checksumOk = true;
+  }
+  const mode = asciiMode(config);
+  const delimiter = asciiDelimiter(config);
+  const tokens = text.split(delimiter);
+  let cmdKey = null;
+  let fieldTokens = null; // delimited 模式：字段按顺序取的 token 数组；keyvalue 模式：不用
+  let pairs = null;       // keyvalue 模式：{ key: value }
+  if (mode === "delimited") {
+    const cf = (config && config.commandField) || {};
+    const idx = Number.isInteger(cf.token) ? cf.token : 0;
+    if (idx >= tokens.length) { out.errors.push("行太短，没有命令标识"); return out; }
+    cmdKey = tokens[idx];
+    fieldTokens = tokens.slice(idx + 1);
+  } else {
+    const cf = (config && config.commandField) || {};
+    pairs = {};
+    for (const tok of tokens) {
+      const sep = (config.frame && config.frame.kvSeparator) || "=";
+      const at = tok.indexOf(sep);
+      if (at === -1) continue;
+      const k = tok.slice(0, at);
+      if (!(k in pairs)) pairs[k] = tok.slice(at + sep.length);
+    }
+    if (!cf.key || !(cf.key in pairs)) { out.errors.push(`行里没有 ${cf.key || "命令标识"} 这样的命令标识（应为 ${cf.key || "?"}=<命令>）`); return out; }
+    cmdKey = pairs[cf.key];
+  }
+  const cmd = (config.commands || {})[cmdKey];
+  out.command = cmdKey;
+  if (!cmd) { out.errors.push(`未定义的命令 ${cmdKey}`); return out; }
+  out.commandName = cmd.name;
+  const fields = cmd.fields || [];
+  for (let i = 0; i < fields.length; i++) {
+    const f = fields[i];
+    let token;
+    let offset;
+    if (mode === "delimited") {
+      offset = ((config.commandField && config.commandField.token) || 0) + 1 + i;
+      token = fieldTokens[i];
+      if (token === undefined) { out.errors.push(`字段 ${f.name} 缺少数据（行里没有第 ${offset + 1} 个 token）`); break; }
+    } else {
+      const key = f.key || f.name;
+      offset = tokens.findIndex(t => t.startsWith(key + ((config.frame && config.frame.kvSeparator) || "=")));
+      token = pairs[key];
+      if (token === undefined) { out.errors.push(`字段 ${f.name} 缺少数据（行里没有 ${key}=…）`); break; }
+    }
+    const item = { name: f.name, offset, size: 1, raw: token };
+    if (token === "") {
+      // 空 token（如 NMEA 里没定位时留空）：值记 null，不算错。
+      item.value = null;
+    } else if (f.type === "number") {
+      const num = Number(token);
+      if (!Number.isFinite(num)) { out.errors.push(`字段 ${f.name} 不是数字：${token}`); break; }
+      item.raw = num;
+      item.value = num * (f.scale ?? 1) + (f.offset ?? 0);
+    } else if (f.type === "enum") {
+      item.value = (f.choices || {})[token] ?? token;
+    } else {
+      // string：原文
+      item.value = token;
+    }
+    if (f.unit) item.unit = f.unit;
+    out.fields.push(item);
+  }
+  out.ok = out.errors.length === 0;
+  return out;
+}
+
+// 解析一帧字节（行文本的 UTF-8 编码，不含行尾换行）：先解码再按行解析。
+function parseAsciiBytes(config, bytes) {
+  let line = asciiBytesToText(bytes);
+  line = line.replace(/\r?\n$/, "");
+  const r = parseAsciiLine(config, line);
+  r.raw = [...(bytes || [])];
+  return r;
+}
+
+function asciiFieldText(field, value) {
+  if (value === undefined || value === null) return "";
+  if (field.type === "enum" && field.choices) {
+    const hit = Object.entries(field.choices).find(([, label]) => label === value);
+    if (hit) return hit[0];
+    return String(value);
+  }
+  if (field.type === "number") return String(Number(value));
+  return String(value);
+}
+
+// 拼一行文本（含行尾换行），返回字节数组（与 encodeFrame 同形，方便串口/蓝牙直接发）。
+function encodeAsciiText(config, cmdKey, values) {
+  const cmd = (config.commands || {})[cmdKey];
+  if (!cmd) throw new Error("未定义的命令 " + cmdKey);
+  const mode = asciiMode(config);
+  const delimiter = asciiDelimiter(config);
+  const prefix = asciiPrefix(config);
+  let body;
+  if (mode === "delimited") {
+    const tokens = [cmdKey];
+    for (const f of cmd.fields || []) {
+      tokens.push(asciiFieldText(f, values ? values[f.name] : undefined));
+    }
+    body = prefix + tokens.join(delimiter);
+  } else {
+    const cf = (config && config.commandField) || {};
+    const sep = (config.frame && config.frame.kvSeparator) || "=";
+    const parts = [(cf.key || "TYPE") + sep + cmdKey];
+    for (const f of cmd.fields || []) {
+      parts.push((f.key || f.name) + sep + asciiFieldText(f, values ? values[f.name] : undefined));
+    }
+    body = prefix + parts.join(delimiter);
+  }
+  if (asciiChecksumType(config) === "nmea") {
+    const covered = prefix ? body.slice(prefix.length) : body;
+    body += "*" + nmeaChecksum(covered);
+  }
+  return body + asciiTerminator(config);
+}
+
+function encodeAsciiLine(config, cmdKey, values) {
+  return asciiTextToBytes(encodeAsciiText(config, cmdKey, values));
+}
+
+// 流式行拆帧：字节流按换行切行（\n 与 \r\n 都认），每出一行回调一次行字节（不含行尾）。
+// 空行跳过；一行超过 4096 字节还等不到换行时丢掉旧内容重新对齐。
+function createAsciiSplitter(configOrFn, onFrame) {
+  const getConfig = typeof configOrFn === "function" ? configOrFn : () => configOrFn;
+  const decoder = new TextDecoder();
+  let text = "";
+  function feed(chunk) {
+    text += decoder.decode(new Uint8Array(chunk || []), { stream: true });
+    let idx;
+    while ((idx = text.indexOf("\n")) !== -1) {
+      let line = text.slice(0, idx);
+      text = text.slice(idx + 1);
+      if (line.endsWith("\r")) line = line.slice(0, -1);
+      if (line.length === 0) continue;
+      onFrame(asciiTextToBytes(line));
+    }
+    if (text.length > 4096) text = text.slice(-512);
+  }
+  return { feed, pending: () => text };
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = {
+    ASCII_FIELD_TYPES, ASCII_MODES,
+    isAsciiConfig, asciiMode, asciiTerminator, asciiDelimiter, asciiPrefix, asciiChecksumType,
+    nmeaChecksum, asciiBytesToText, asciiTextToBytes,
+    parseAsciiLine, parseAsciiBytes, encodeAsciiText, encodeAsciiLine, createAsciiSplitter,
+  };
+}
+
+"use strict";
 // 代码生成器：同一份协议配置 -> JS / Python / C 解析代码 + Markdown 协议文档
 // 这是团队版的核心：一处修改定义，三端代码和文档一起重新生成，永远一致。
 
 const CG_TYPE_SIZE = { uint8: 1, int8: 1, uint16: 2, int16: 2, uint32: 4, int32: 4, float32: 4, enum: 1, bits: 1 };
+
+// ASCII 行协议（v1.1）配置暂不支持生成 JS / Python / C 解析代码：
+// 三端运行时都是按字节偏移解析二进制帧的，行文本解析是另一套逻辑，
+// 悄悄生成会是错代码，所以直接报错；Markdown 文档支持 ASCII，见 generateMarkdown。
+// 浏览器里 isAsciiConfig 是同脚本的全局函数，Node 里 require 同目录模块。
+function assertNotAscii(config, kind) {
+  let isAscii = false;
+  if (typeof isAsciiConfig === "function") isAscii = isAsciiConfig(config);
+  else if (typeof require === "function") isAscii = require("./ascii.js").isAsciiConfig(config);
+  if (isAscii) throw new Error(`ASCII 行协议配置（v1.1）暂不支持生成${kind}解析代码，网页工具的解析、拼帧、拆帧与 Markdown 文档可用`);
+}
+
+function isAsciiCfg(config) {
+  if (typeof isAsciiConfig === "function") return isAsciiConfig(config);
+  if (typeof require === "function") return require("./ascii.js").isAsciiConfig(config);
+  return !!(config && config.frame && config.frame.kind === "ascii");
+}
 
 function fieldSize(f) { return f.type === "bytes" ? f.size : CG_TYPE_SIZE[f.type]; }
 
@@ -372,6 +626,7 @@ function layout(config, cmd) {
 }
 
 function generateMarkdown(config) {
+  if (isAsciiCfg(config)) return generateMarkdownAscii(config);
   const lines = [];
   lines.push(`# ${config.name || "协议文档"}`);
   lines.push("");
@@ -396,6 +651,46 @@ function generateMarkdown(config) {
       if (f.type === "bits") note = Object.entries(f.bits || {}).map(([v, l]) => `bit${v}=${l}`).join("，");
       lines.push(`| ${f.name} | ${f.byteOffset} | ${f.size} | ${f.type} | ${f.endian || "-"} | ${f.scale ?? 1} | ${f.unit || "-"} | ${note} |`);
     }
+    lines.push("");
+  }
+  return lines.join("\n");
+}
+
+// ASCII 行协议的 Markdown 文档：行结构 + 每条命令的字段表（token 位置 / key）。
+function generateMarkdownAscii(config) {
+  const fr = config.frame || {};
+  const mode = fr.mode || "delimited";
+  const lines = [];
+  lines.push(`# ${config.name || "协议文档"}`);
+  lines.push("");
+  lines.push("> 本文档由协议配置自动生成，请勿手工修改。协议有变更时改配置后重新生成。");
+  lines.push("");
+  lines.push("## 行结构（ASCII 行协议，配置格式 v1.1）");
+  lines.push("");
+  lines.push(`- 行模式：${mode === "keyvalue" ? "key=value（每段是 键=值）" : "delimited（分隔符切 token）"}`);
+  lines.push(`- 行尾：${fr.terminator === "\r\n" ? "\\r\\n" : "\\n"}`);
+  if (mode === "delimited") lines.push(`- 分隔符：${fr.delimiter || ","}`);
+  if (fr.prefix) lines.push(`- 行首前缀：${fr.prefix}`);
+  if (mode === "keyvalue") lines.push(`- 键值分隔符：${fr.kvSeparator || "="}`);
+  lines.push(`- 校验：${fr.checksum && fr.checksum.type === "nmea" ? "NMEA（行尾 *HH，行首前缀与 * 之间字符异或）" : "无"}`);
+  const cf = config.commandField || {};
+  lines.push(mode === "keyvalue"
+    ? `- 命令标识：${cf.key || "TYPE"} 的值（如 TYPE=STATUS 表示命令 STATUS）`
+    : `- 命令标识：第 ${cf.token || 0} 个 token（如 GPGGA）`);
+  lines.push("");
+  for (const [key, cmd] of Object.entries(config.commands || {})) {
+    lines.push(`## 命令 ${key}：${cmd.name}`);
+    lines.push("");
+    if (mode === "keyvalue") lines.push("| 字段 | 键 | 类型 | 倍率 | 单位 | 说明 |");
+    else lines.push("| 字段 | token 位置 | 类型 | 倍率 | 单位 | 说明 |");
+    lines.push("| --- | --- | --- | --- | --- | --- |");
+    const base = mode === "keyvalue" ? 0 : (cf.token || 0) + 1;
+    (cmd.fields || []).forEach((f, i) => {
+      let note = "";
+      if (f.type === "enum") note = Object.entries(f.choices || {}).map(([v, l]) => `${v}=${l}`).join("，");
+      const pos = mode === "keyvalue" ? (f.key || f.name) : String(base + i);
+      lines.push(`| ${f.name} | ${pos} | ${f.type} | ${f.scale ?? 1} | ${f.unit || "-"} | ${note} |`);
+    });
     lines.push("");
   }
   return lines.join("\n");
@@ -437,6 +732,7 @@ function parseFrame(bytes){
 if(typeof module!=="undefined"&&module.exports){module.exports={parseFrame};}`;
 
 function generateJS(config) {
+  assertNotAscii(config, "JS");
   return `"use strict";\n// 由协议配置自动生成：${config.name || ""}\nconst CONFIG = ${JSON.stringify(config, null, 2)};\n${JS_RUNTIME}\n`;
 }
 
@@ -492,10 +788,12 @@ def parse_frame(data):
 `;
 
 function generatePython(config) {
+  assertNotAscii(config, "Python");
   return `# 由协议配置自动生成：${config.name || ""}\nimport json\nCONFIG = json.loads(r'''${JSON.stringify(config, null, 2)}''')\n${PY_RUNTIME}\n`;
 }
 
 function generateC(config) {
+  assertNotAscii(config, "C");
   const cs = config.frame.checksum || { type: "none", size: 0 };
   const lines = [];
   lines.push(`/* 由协议配置自动生成：${config.name || ""}`);
@@ -958,16 +1256,33 @@ if (typeof module !== "undefined" && module.exports) {
 "use strict";
 // 配置校验：团队里多人改配置时，先校验再使用，把错误拦在联调之前。
 // 返回错误字符串数组，空数组表示通过。
+// 二进制配置（v1）与 ASCII 行协议配置（v1.1）分开校验：ASCII 行没有帧头/长度字段，
+// 命令键是文本（如 GPGGA），字段类型只有 number / string / enum。
 
 const KNOWN_TYPES = ["uint8", "int8", "uint16", "int16", "uint32", "int32", "float32", "enum", "bits", "bytes"];
 const KNOWN_CHECKSUMS = ["crc16_modbus", "sum8", "xor8", "none"];
+const ASCII_CFG_TYPES = ["number", "string", "enum"];
+const ASCII_CFG_CHECKSUMS = ["nmea", "none"];
+const ASCII_CFG_MODES = ["delimited", "keyvalue"];
 
 function validateConfig(config) {
   const errors = [];
   if (!config || typeof config !== "object") return ["配置不是一个对象"];
   const fr = config.frame;
+  const isAscii = !!(fr && fr.kind === "ascii");
   if (!fr) errors.push("缺少 frame 帧结构定义");
-  else {
+  else if (isAscii) {
+    const mode = fr.mode || "delimited";
+    if (!ASCII_CFG_MODES.includes(mode)) errors.push(`frame.mode 不支持：${mode}（ASCII 行协议只支持 ${ASCII_CFG_MODES.join("/")}）`);
+    if (fr.terminator !== undefined && fr.terminator !== "\n" && fr.terminator !== "\r\n") errors.push("frame.terminator 只能是 \\n 或 \\r\\n");
+    if (fr.delimiter !== undefined && (typeof fr.delimiter !== "string" || !fr.delimiter)) errors.push("frame.delimiter 必须是非空字符串");
+    if (fr.prefix !== undefined && typeof fr.prefix !== "string") errors.push("frame.prefix 必须是字符串");
+    if (fr.checksum && !ASCII_CFG_CHECKSUMS.includes(fr.checksum.type)) errors.push(`ASCII 行协议只支持 ${ASCII_CFG_CHECKSUMS.join("/")} 校验，不支持 ${fr.checksum.type}`);
+    if (fr.lengthField) errors.push("ASCII 行协议不需要 lengthField（行以换行结尾）");
+    if (fr.header) errors.push("ASCII 行协议不需要 frame.header（行首用 frame.prefix 匹配）");
+    if (mode === "keyvalue" && fr.kvSeparator !== undefined && (typeof fr.kvSeparator !== "string" || !fr.kvSeparator)) errors.push("frame.kvSeparator 必须是非空字符串");
+  } else {
+    if (fr.kind !== undefined && fr.kind !== "binary") errors.push(`不支持的 frame.kind：${fr.kind}（应为 binary 或 ascii）`);
     if (!Array.isArray(fr.header) || fr.header.length === 0) errors.push("frame.header 帧头为空");
     else if (fr.header.some(b => typeof b !== "number" || b < 0 || b > 255)) errors.push("frame.header 里有超出 0-255 的值");
     if (fr.checksum && !KNOWN_CHECKSUMS.includes(fr.checksum.type)) errors.push(`不支持的校验类型：${fr.checksum.type}（v1 支持 ${KNOWN_CHECKSUMS.join("/")}）`);
@@ -975,23 +1290,39 @@ function validateConfig(config) {
   }
   const cf = config.commandField;
   if (!cf) errors.push("缺少 commandField 命令字段定义");
+  else if (isAscii) {
+    const mode = (fr && fr.mode) || "delimited";
+    if (mode === "delimited") {
+      if (!Number.isInteger(cf.token) || cf.token < 0) errors.push("delimited 模式下 commandField.token 必须是非负整数（命令所在的 token 序号）");
+    } else {
+      if (typeof cf.key !== "string" || !cf.key) errors.push("keyvalue 模式下 commandField.key 必须是非空字符串（命令标识的键名，如 TYPE）");
+    }
+  }
   if (!config.commands || Object.keys(config.commands).length === 0) errors.push("commands 里一条命令都没有");
   for (const [key, cmd] of Object.entries(config.commands || {})) {
-    if (!/^0x[0-9a-fA-F]+$/.test(key)) errors.push(`命令键格式不对：${key}（应为 0x21 这种形式）`);
+    if (isAscii) {
+      if (!key || /^0x/i.test(key)) errors.push(`ASCII 命令键应为文本（如 GPGGA），不是十六进制：${key}`);
+    } else if (!/^0x[0-9a-fA-F]+$/.test(key)) errors.push(`命令键格式不对：${key}（应为 0x21 这种形式）`);
     if (!cmd.fields || cmd.fields.length === 0) { errors.push(`命令 ${key} 没有字段`); continue; }
     const seen = new Set();
     for (const f of cmd.fields) {
       if (!f.name) errors.push(`命令 ${key} 里有字段没写名字`);
       else if (seen.has(f.name)) errors.push(`命令 ${key} 里字段名重复：${f.name}`);
       seen.add(f.name);
-      if (!KNOWN_TYPES.includes(f.type)) errors.push(`字段 ${f.name} 类型不支持：${f.type}`);
-      if (f.type === "bytes" && (!f.size || f.size <= 0)) errors.push(`字段 ${f.name} 是 bytes 类型，必须给正数的 size`);
-      if (f.scale !== undefined && f.scale === 0) errors.push(`字段 ${f.name} 的 scale 不能是 0`);
-      if (f.type === "enum" && (!f.choices || Object.keys(f.choices).length === 0)) errors.push(`字段 ${f.name} 是 enum 类型，必须给 choices 枚举对照`);
-      if (f.type === "bits") {
-        if (!f.bits || Object.keys(f.bits).length === 0) errors.push(`字段 ${f.name} 是 bits 类型，必须给 bits 位对照`);
-        else for (const bit of Object.keys(f.bits)) if (Number(bit) < 0 || Number(bit) > 7) errors.push(`字段 ${f.name} 的位定义超出 0-7：bit${bit}`);
+      if (isAscii) {
+        if (!ASCII_CFG_TYPES.includes(f.type)) errors.push(`字段 ${f.name} 类型不支持：${f.type}（ASCII 行协议只支持 ${ASCII_CFG_TYPES.join("/")}）`);
+        if (f.type === "enum" && (!f.choices || Object.keys(f.choices).length === 0)) errors.push(`字段 ${f.name} 是 enum 类型，必须给 choices 枚举对照`);
+        if (((fr && fr.mode) || "delimited") === "keyvalue" && f.key !== undefined && typeof f.key !== "string") errors.push(`字段 ${f.name} 的 key 必须是非空字符串`);
+      } else {
+        if (!KNOWN_TYPES.includes(f.type)) errors.push(`字段 ${f.name} 类型不支持：${f.type}`);
+        if (f.type === "bytes" && (!f.size || f.size <= 0)) errors.push(`字段 ${f.name} 是 bytes 类型，必须给正数的 size`);
+        if (f.type === "enum" && (!f.choices || Object.keys(f.choices).length === 0)) errors.push(`字段 ${f.name} 是 enum 类型，必须给 choices 枚举对照`);
+        if (f.type === "bits") {
+          if (!f.bits || Object.keys(f.bits).length === 0) errors.push(`字段 ${f.name} 是 bits 类型，必须给 bits 位对照`);
+          else for (const bit of Object.keys(f.bits)) if (Number(bit) < 0 || Number(bit) > 7) errors.push(`字段 ${f.name} 的位定义超出 0-7：bit${bit}`);
+        }
       }
+      if (f.scale !== undefined && f.scale === 0) errors.push(`字段 ${f.name} 的 scale 不能是 0`);
     }
   }
   return errors;
@@ -1013,6 +1344,15 @@ function getParseFrame() {
   throw new Error("拆帧器需要 parseFrame（无长度字段的配置无法拆帧）");
 }
 
+// ASCII 行协议用 src/ascii.js 的行拆分器（按换行切行），与上面同理：浏览器走全局函数，Node 走 require。
+function getAsciiModule() {
+  if (typeof isAsciiConfig === "function" && typeof createAsciiSplitter === "function") {
+    return { isAsciiConfig, createAsciiSplitter };
+  }
+  if (typeof require === "function") return require("./ascii.js");
+  throw new Error("拆帧器需要 ascii 模块（ASCII 行协议配置无法拆帧）");
+}
+
 function indexOfSub(arr, sub) {
   outer: for (let i = 0; i + sub.length <= arr.length; i++) {
     for (let j = 0; j < sub.length; j++) if (arr[i + j] !== sub[j]) continue outer;
@@ -1025,9 +1365,17 @@ function createSplitter(configOrFn, onFrame) {
   // config 可传对象，也可传取配置的函数（网页里用户中途换配置时，拆帧按最新配置走）
   const getConfig = typeof configOrFn === "function" ? configOrFn : () => configOrFn;
   let buf = [];
+  let asciiSplitter = null;
   function feed(chunk) {
-    buf.push(...chunk);
     const config = getConfig();
+    // ASCII 行协议配置：字节流按换行切行，每行回调一次（行字节，不含行尾）。
+    if (config && config.frame && config.frame.kind === "ascii") {
+      const ascii = getAsciiModule();
+      if (!asciiSplitter) asciiSplitter = ascii.createAsciiSplitter(getConfig, onFrame);
+      asciiSplitter.feed(chunk);
+      return;
+    }
+    buf.push(...chunk);
     const header = (config.frame && config.frame.header) || [];
     const csSize = (config.frame.checksum && config.frame.checksum.size) || 0;
     const lf = config.frame.lengthField;
@@ -1101,6 +1449,22 @@ const PRESET_META = [
     demoCmd: "0x31",
     demoValues: { "温度": 23.45, "湿度": 56.78, "电量": 87, "状态位": ["充电"] },
   },
+  {
+    id: "gpgga",
+    file: "gpgga.json",
+    name: "GPS NMEA $GPGGA 定位语句",
+    desc: "标准 NMEA 0183 定位语句：逗号分隔、$ 开头、行尾 *47 是异或校验。UTC 时间、经纬度、定位质量、卫星数、海拔都能直接解析，空字段（如没定位）记为 null 不报错。",
+    demoCmd: "GPGGA",
+    demoValues: { "UTC 时间": "123519", "纬度": 4807.038, "纬度半球": "N", "经度": 1131, "经度半球": "E", "定位质量": "GPS 定位", "卫星数": 8, "水平精度": 0.9, "海拔": 545.4, "海拔单位": "M", "大地水准面差距": 46.9, "水准面单位": "M", "差分数据龄期": "", "差分站 ID": "" },
+  },
+  {
+    id: "kv-sensor",
+    file: "kv-sensor.json",
+    name: "温湿度传感器（key=value 行）",
+    desc: "简单的 key=value 文本行：TYPE=STATUS 标识命令，TEMP / HUM / BAT 是字段；TYPE=ALARM 是一条告警命令。很多透传模块和调试串口输出都是这种格式。",
+    demoCmd: "STATUS",
+    demoValues: { "温度": 23.5, "湿度": 53.3, "电量": 87 },
+  },
 ];
 
 function buildPresets(configsById) {
@@ -1114,6 +1478,8 @@ if (typeof module !== "undefined" && module.exports) {
     loadPresets: () => buildPresets({
       "modbus-rtu": require("../examples/modbus-rtu-read-registers.json"),
       "ble-sensor": require("../examples/ble-sensor.json"),
+      "gpgga": require("../examples/gpgga.json"),
+      "kv-sensor": require("../examples/kv-sensor.json"),
     }),
   };
 }
@@ -1260,7 +1626,7 @@ if (typeof module !== "undefined" && module.exports) {
 // 浏览器（build.py 打包进单文件）与 Node 测试共用同一份代码。
 // 解析值是 parseFrame 算好的缩放后值（field.value），趋势模块只负责收数、留最近 N 个、算成 SVG 折线。
 
-const NUMERIC_TYPES = ["int8", "int16", "int32", "uint8", "uint16", "uint32", "float32"];
+const NUMERIC_TYPES = ["int8", "int16", "int32", "uint8", "uint16", "uint32", "float32", "number"]; // number 是 ASCII 行协议（v1.1）的十进制字段
 const DEFAULT_WINDOW = 60;
 
 // 从配置里列出能画趋势的数值字段（枚举、状态位、原始字节不算数值）。
@@ -1350,7 +1716,7 @@ if (typeof module !== "undefined" && module.exports) {
 
 const MIN_INTERVAL_MS = 100;
 const MAX_INTERVAL_MS = 3600000; // 1 小时，超过就没意义了
-const CMDPRESET_NUMERIC_TYPES = ["int8", "int16", "int32", "uint8", "uint16", "uint32", "float32"];
+const CMDPRESET_NUMERIC_TYPES = ["int8", "int16", "int32", "uint8", "uint16", "uint32", "float32", "number"]; // number 是 ASCII 行协议（v1.1）的十进制字段
 
 // 生成预置 id：p + 时间戳 + 随机后缀，同一毫秒内连点两次也不会撞。
 function newPresetId() {
@@ -1391,6 +1757,8 @@ function validatePreset(config, preset) {
       const v = preset.values[f.name];
       if (CMDPRESET_NUMERIC_TYPES.includes(f.type)) {
         if (typeof v !== "number" || !Number.isFinite(v)) errs.push("字段 " + f.name + " 必须是数字");
+      } else if (f.type === "string") {
+        if (typeof v !== "string") errs.push("字段 " + f.name + " 必须是文本");
       } else if (f.type === "enum") {
         const labels = Object.values(f.choices || {});
         const keys = Object.keys(f.choices || {});
@@ -1615,6 +1983,150 @@ const PRESET_CONFIGS = {
       }
     },
     "name": "BLE 温湿度传感器（串口透传示例）"
+  },
+  "gpgga": {
+    "commandField": {
+      "token": 0
+    },
+    "commands": {
+      "GPGGA": {
+        "fields": [
+          {
+            "name": "UTC 时间",
+            "type": "string"
+          },
+          {
+            "name": "纬度",
+            "type": "number"
+          },
+          {
+            "name": "纬度半球",
+            "type": "string"
+          },
+          {
+            "name": "经度",
+            "type": "number"
+          },
+          {
+            "name": "经度半球",
+            "type": "string"
+          },
+          {
+            "choices": {
+              "0": "无效",
+              "1": "GPS 定位",
+              "2": "差分定位"
+            },
+            "name": "定位质量",
+            "type": "enum"
+          },
+          {
+            "name": "卫星数",
+            "type": "number"
+          },
+          {
+            "name": "水平精度",
+            "type": "number"
+          },
+          {
+            "name": "海拔",
+            "type": "number",
+            "unit": "m"
+          },
+          {
+            "name": "海拔单位",
+            "type": "string"
+          },
+          {
+            "name": "大地水准面差距",
+            "type": "number",
+            "unit": "m"
+          },
+          {
+            "name": "水准面单位",
+            "type": "string"
+          },
+          {
+            "name": "差分数据龄期",
+            "type": "string"
+          },
+          {
+            "name": "差分站 ID",
+            "type": "string"
+          }
+        ],
+        "name": "GPS 定位信息"
+      }
+    },
+    "frame": {
+      "checksum": {
+        "type": "nmea"
+      },
+      "delimiter": ",",
+      "kind": "ascii",
+      "mode": "delimited",
+      "prefix": "$",
+      "terminator": "\r\n"
+    },
+    "name": "GPS NMEA $GPGGA 定位语句",
+    "version": "1.1"
+  },
+  "kv-sensor": {
+    "commandField": {
+      "key": "TYPE"
+    },
+    "commands": {
+      "ALARM": {
+        "fields": [
+          {
+            "key": "CODE",
+            "name": "告警代码",
+            "type": "string"
+          },
+          {
+            "key": "MSG",
+            "name": "告警信息",
+            "type": "string"
+          }
+        ],
+        "name": "告警"
+      },
+      "STATUS": {
+        "fields": [
+          {
+            "key": "TEMP",
+            "name": "温度",
+            "type": "number",
+            "unit": "℃"
+          },
+          {
+            "key": "HUM",
+            "name": "湿度",
+            "type": "number",
+            "unit": "%"
+          },
+          {
+            "key": "BAT",
+            "name": "电量",
+            "type": "number",
+            "unit": "%"
+          }
+        ],
+        "name": "状态上报"
+      }
+    },
+    "frame": {
+      "checksum": {
+        "type": "none"
+      },
+      "delimiter": ",",
+      "kind": "ascii",
+      "kvSeparator": "=",
+      "mode": "keyvalue",
+      "terminator": "\n"
+    },
+    "name": "温湿度传感器（key=value 行）",
+    "version": "1.1"
   }
 };
 
@@ -1632,15 +2144,25 @@ $("config").value = JSON.stringify(DEFAULT_CONFIG, null, 2);
 
 function toHex(bytes) { return bytes.map(b => b.toString(16).toUpperCase().padStart(2, "0")).join(" "); }
 
+function escapeHtml(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+// ASCII 行协议配置下拼帧/发送走行文本，否则走二进制帧（encodeFrame）。
+function encodeCurrentConfig(cfg, cmdKey, values) {
+  return isAsciiConfig(cfg) ? encodeAsciiLine(cfg, cmdKey, values) : encodeFrame(cfg, cmdKey, values);
+}
+
 function render(bytes) {
-  const r = parseFrame(config, bytes);
+  const ascii = isAsciiConfig(config);
+  const r = ascii ? parseAsciiBytes(config, bytes) : parseFrame(config, bytes);
   const div = document.createElement("div");
   div.className = "frame";
-  let html = `<span class="raw">${new Date().toLocaleTimeString()}  ${toHex(bytes)}</span>\n`;
-  if (r.commandName) html += `命令：${r.commandName}（${r.command}）  校验：${r.checksumOk ? '<span class="ok">通过</span>' : '<span class="bad">失败</span>'}\n`;
+  let html = `<span class="raw">${new Date().toLocaleTimeString()}  ${ascii ? escapeHtml(asciiBytesToText(bytes)) : toHex(bytes)}</span>\n`;
+  if (r.commandName) html += `命令：${escapeHtml(r.commandName)}（${escapeHtml(r.command)}）  校验：${r.checksumOk ? '<span class="ok">通过</span>' : '<span class="bad">失败</span>'}\n`;
   for (const f of r.fields) {
-    const val = Array.isArray(f.value) ? (f.value.join("、") || "无") : f.value;
-    html += `  ${f.name} = ${val}${f.unit ? " " + f.unit : ""}  <span class="raw">(原始 ${f.raw})</span>\n`;
+    const val = Array.isArray(f.value) ? (f.value.join("、") || "无") : (f.value === null ? "（空）" : f.value);
+    html += `  ${escapeHtml(f.name)} = ${escapeHtml(val)}${f.unit ? " " + escapeHtml(f.unit) : ""}  <span class="raw">(原始 ${escapeHtml(f.raw)})</span>\n`;
   }
   for (const e of r.errors) html += `<span class="bad">  ⚠ ${e}</span>\n`;
   div.innerHTML = html;
@@ -1661,6 +2183,14 @@ function render(bytes) {
 }
 
 function parseHexInput() {
+  // ASCII 行协议配置：输入框里是文本行，每行一帧。
+  if (isAsciiConfig(config)) {
+    const lines = $("hexIn").value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    if (!lines.length) { alert("粘贴一行 ASCII 文本，如 $GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47"); return; }
+    const enc = new TextEncoder();
+    lines.forEach(l => render([...enc.encode(l)]));
+    return;
+  }
   const parts = $("hexIn").value.trim().split(/[\s,]+/).filter(Boolean);
   const bytes = parts.map(x => parseInt(x, 16));
   if (bytes.some(isNaN)) { alert("有无法识别的十六进制字节，请检查输入"); return; }
@@ -1678,6 +2208,15 @@ function buildSimFrame() {
   const cmdKey = keys[0];
   const cmd = config.commands[cmdKey];
   const vals = {};
+  // ASCII 行协议：数值字段随机生成，文本字段留空，枚举取第一个标签。
+  if (isAsciiConfig(config)) {
+    cmd.fields.forEach(f => {
+      if (f.type === "enum") vals[f.name] = Object.values(f.choices || {})[0] ?? 0;
+      else if (f.type === "number") vals[f.name] = Math.round((20 + Math.random() * 10) * 10) / 10;
+      else vals[f.name] = "";
+    });
+    try { return encodeAsciiLine(config, cmdKey, vals); } catch (e) { return null; }
+  }
   cmd.fields.forEach((f, i) => {
     if (f.type === "enum") vals[f.name] = Object.values(f.choices || {})[0] ?? 0;
     else if (f.type === "bits") vals[f.name] = Object.entries(f.bits || {}).filter(() => Math.random() < 0.5).map(([, label]) => label);
@@ -1900,6 +2439,7 @@ function fillSendTemplate() {
     if (f.type === "bits") obj[f.name] = [];
     else if (f.type === "enum") obj[f.name] = f.choices ? Object.values(f.choices)[0] : 0;
     else if (f.type === "bytes") obj[f.name] = new Array(f.size || 1).fill(0);
+    else if (f.type === "string") obj[f.name] = "";
     else obj[f.name] = 0;
   }
   $("sendVals").value = JSON.stringify(obj, null, 2);
@@ -1910,9 +2450,11 @@ let lastBuilt = null;
 $("btnBuild").addEventListener("click", () => {
   try {
     const vals = JSON.parse($("sendVals").value || "{}");
-    lastBuilt = encodeFrame(config, $("sendCmd").value, vals);
-    $("sendHex").textContent = toHex(lastBuilt);
-    $("sendStatus").textContent = "已拼帧，共 " + lastBuilt.length + " 字节（长度与校验已自动计算）";
+    lastBuilt = encodeCurrentConfig(config, $("sendCmd").value, vals);
+    $("sendHex").textContent = isAsciiConfig(config) ? asciiBytesToText(lastBuilt) : toHex(lastBuilt);
+    $("sendStatus").textContent = isAsciiConfig(config)
+      ? "已拼出行，共 " + lastBuilt.length + " 字节（校验已自动计算）"
+      : "已拼帧，共 " + lastBuilt.length + " 字节（长度与校验已自动计算）";
   } catch (e) { $("sendStatus").textContent = "拼帧失败：" + e.message; }
 });
 $("btnSendSerial").addEventListener("click", async () => {
@@ -1937,10 +2479,12 @@ document.querySelectorAll("[data-gen]").forEach(btn => {
     try { config = JSON.parse($("config").value); } catch (e) { alert("当前配置 JSON 有误，先修正再生成"); return; }
     const kind = btn.getAttribute("data-gen");
     const base = (config.name || "protocol").replace(/[^\w一-龥-]+/g, "_");
-    if (kind === "js") { $("genOut").value = generateJS(config); genFilename = base + ".parser.js"; }
-    if (kind === "py") { $("genOut").value = generatePython(config); genFilename = base + ".parser.py"; }
-    if (kind === "c") { $("genOut").value = generateC(config); genFilename = base + ".parser.c"; }
-    if (kind === "md") { $("genOut").value = generateMarkdown(config); genFilename = base + ".md"; }
+    try {
+      if (kind === "js") { $("genOut").value = generateJS(config); genFilename = base + ".parser.js"; }
+      if (kind === "py") { $("genOut").value = generatePython(config); genFilename = base + ".parser.py"; }
+      if (kind === "c") { $("genOut").value = generateC(config); genFilename = base + ".parser.c"; }
+      if (kind === "md") { $("genOut").value = generateMarkdown(config); genFilename = base + ".md"; }
+    } catch (e) { alert(e.message); return; }
     $("btnDownload").disabled = false;
   });
 });
@@ -2033,8 +2577,8 @@ function loadPreset(p) {
   refreshCmdPresets();
   fillSendTemplate();
   try {
-    const demo = encodeFrame(config, p.demoCmd, p.demoValues);
-    $("hexIn").value = toHex(demo);
+    const demo = encodeCurrentConfig(config, p.demoCmd, p.demoValues);
+    $("hexIn").value = isAsciiConfig(config) ? asciiBytesToText(demo) : toHex(demo);
     render(demo);
   } catch (e) { $("cfgStatus").textContent = "示例配置已载入，但示例帧生成失败：" + e.message; }
 }
@@ -2127,6 +2671,7 @@ function fillPresetTemplate() {
     if (f.type === "bits") obj[f.name] = [];
     else if (f.type === "enum") obj[f.name] = f.choices ? Object.values(f.choices)[0] : 0;
     else if (f.type === "bytes") obj[f.name] = new Array(f.size || 1).fill(0);
+    else if (f.type === "string") obj[f.name] = "";
     else obj[f.name] = 0;
   }
   $("presetVals").value = JSON.stringify(obj, null, 2);
@@ -2148,7 +2693,7 @@ $("btnPresetSave").addEventListener("click", () => {
 });
 async function transmitBuilt(bytes) {
   lastBuilt = bytes;
-  $("sendHex").textContent = toHex(bytes);
+  $("sendHex").textContent = isAsciiConfig(config) ? asciiBytesToText(bytes) : toHex(bytes);
   if (serialWriter) {
     try { await serialWriter.write(new Uint8Array(bytes)); return "已通过串口发出 " + bytes.length + " 字节"; }
     catch (e) { throw new Error("串口发送失败：" + e.message); }
@@ -2163,7 +2708,7 @@ async function sendPresetOnce(preset) {
   const errs = validatePreset(config, preset);
   if (errs.length) { $("cmdPresetStatus").textContent = "预置「" + preset.name + "」不可用：" + errs[0]; return; }
   try {
-    const bytes = buildPresetFrame(config, preset, encodeFrame);
+    const bytes = buildPresetFrame(config, preset, encodeCurrentConfig);
     const msg = await transmitBuilt(bytes);
     presetCounts[preset.id] = (presetCounts[preset.id] || 0) + 1;
     $("sendStatus").textContent = msg;
@@ -2210,7 +2755,7 @@ function renderCmdPresets() {
         btnLoop.addEventListener("click", () => {
           try {
             cmdScheduler.start(p, async (preset) => {
-              const bytes = buildPresetFrame(config, preset, encodeFrame);
+              const bytes = buildPresetFrame(config, preset, encodeCurrentConfig);
               const msg = await transmitBuilt(bytes);
               presetCounts[preset.id] = (presetCounts[preset.id] || 0) + 1;
               $("sendStatus").textContent = msg;
