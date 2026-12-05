@@ -22,7 +22,7 @@ App、固件、测试三边往往各写一遍解析代码，协议一改就对�
 - 命令预置与定时发送：常用命令存成按钮，一点就发；还能按间隔循环发送（看门狗 / 轮询场景），间隔最短 100 毫秒，启动后立即发一次，发送失败自动停掉并提示
 - 协议文档导入：把现成的 Excel 协议表直接选 .xlsx 文件导入（也可以另存为 CSV 粘进来），一键生成协议配置草稿，团队落地不用从零手写配置
 - 配置校验：应用配置前自动检查（字段重名、类型不支持、位定义越界等），把低级错误拦在联调之前
-- 内置协议示例库：Modbus RTU 读保持寄存器、BLE 温湿度传感器两个真实协议预置，一键载入并解析示例帧，不用从零手写配置
+- 内置协议示例库：Modbus RTU 读保持寄存器、BLE 温湿度传感器、GPS $GPGGA、key=value 温湿度行四个真实协议预置，一键载入并解析示例帧；协议库和示例库里的配置都能导出为示例 JSON 文件发给别人，收到的配置 JSON 文件也能导入成新预置
 - ASCII 行协议：配置格式 v1.1 支持以换行结尾的文本行，如 GPS 的 NMEA $GPGGA 语句与 key=value 行；NMEA 异或校验、空字段、按行拆帧都已处理，示例库里有两个现成配置（$GPGGA / key=value 温湿度传感器）
 - 数值字段趋势：选一个数值字段，实时画最近 30 / 60 / 120 帧的折线并显示当前 / 最小 / 最大，调传感器时不用再开另一个工具
 - 模拟设备：没有硬件在手边时，按当前配置自动生成数据帧跑通全流程
@@ -80,6 +80,9 @@ node tests/cmdpreset.test.js
 # v0.11 新功能测试（ASCII 行协议 v1.1：$GPGGA / key=value 行）
 node tests/ascii.test.js
 
+# v0.12 新功能测试（示例库扩展：导出示例 JSON / 从文件导入新预置）
+node tests/preset-io.test.js
+
 # 成品回归测试（打包单文件语法与完整性）
 node tests/dist.test.js
 
@@ -95,7 +98,7 @@ python3 build.py   # 产物在 dist/protocol-tool.html
 - `src/recording.js` 通信记录导出/导入器（hex 文本 / JSON，自动识别格式，导出导入同一份代码）
 - `src/trend.js` 数值字段趋势（最近 N 帧序列、统计、SVG 折线坐标，浏览器与 Node 共用）
 - `src/cmdpreset.js` 命令预置与定时发送（预置校验、拼帧、循环调度器、列表序列化，浏览器与 Node 共用）
-- `src/presets.js` 内置协议示例库（Modbus RTU / BLE 温湿度传感器预置）
+- `src/presets.js` 内置协议示例库（Modbus RTU / BLE 温湿度传感器预置）与示例 JSON 导出/导入（浏览器与 Node 共用）
 - `src/framing.js` 流式拆帧器（处理粘包 / 半包 / 杂字节，无长度字段的配置也可拆帧）
 - `src/importer.js` CSV 协议表导入器（行数据 -> 配置，CSV 与 xlsx 共用）
 - `src/xlsx.js` Excel（.xlsx）直接导入器（zip 解包 + 工作表解析，零外部依赖）
@@ -108,6 +111,7 @@ python3 build.py   # 产物在 dist/protocol-tool.html
 
 ## 版本
 
+- v0.12：示例库扩展——协议库和示例库里的配置都能导出为示例 JSON 文件发给别人，收到的配置 JSON 文件也能导入成新预置（先校验，坏配置不入库；导入的预置存本机浏览器，可删除，同名覆盖旧的；导入的预置没有示例帧，载入后只换配置）（详见 CHANGELOG.md）
 - v0.11：ASCII 行协议（配置格式 v1.1）——以换行结尾的文本行也能解析：GPS NMEA $GPGGA 语句（逗号分隔、$ 开头、*HH 异或校验）与 key=value 行；空字段记为 null、串口字节流按行自动拆帧；示例库新增两个 ASCII 预置；三端代码生成暂不支持 ASCII 配置，点生成时明确提示，Markdown 文档可正常生成（详见 CHANGELOG.md）
 - v0.10：命令预置与定时发送——常用命令存成按钮一点就发，还能按间隔循环发送（看门狗/轮询），间隔最短 100 毫秒，发送失败自动停掉；预置存本机，换配置后失效的预置会标出来（详见 CHANGELOG.md）
 - v0.9：英文版 README——完整英文版 README_EN.md 与中文版互相链接，新增测试保证两版版本列表一致（详见 CHANGELOG.md）

@@ -17,8 +17,9 @@ const tmp = "/tmp/protocol-tool-dist-check.js";
 fs.writeFileSync(tmp, m[1]);
 try { execSync(`node --check ${tmp}`, { stdio: "pipe" }); check("内联脚本语法检查通过（无同名声明冲突）", true); }
 catch (e) { check("内联脚本语法检查通过（无同名声明冲突）：" + e.stderr.toString().split("\n")[0], false); }
-check("页面包含 v0.11 全部功能块", ["btnCsvImport", "btnXlsxImport", "xlsxFile", "btnBuild", "btnSendSerial", "btnSendBle", "sendCmd", "presetList", "btnExportHex", "btnExportJson", "recFile", "btnImportRec", "trendField", "trendWindow", "trendSvg", "trendPath", "trendStats", "btnTrendClear", "presetName", "presetCmd", "presetVals", "presetInterval", "btnPresetSave", "cmdPresetList"].every(id => html.includes(id)));
-check("页面标题已是 v0.11", html.includes("<title>协议解析工具 v0.11"));
+check("页面包含 v0.12 全部功能块", ["btnCsvImport", "btnXlsxImport", "xlsxFile", "btnBuild", "btnSendSerial", "btnSendBle", "sendCmd", "presetList", "btnExportHex", "btnExportJson", "recFile", "btnImportRec", "trendField", "trendWindow", "trendSvg", "trendPath", "trendStats", "btnTrendClear", "presetName", "presetCmd", "presetVals", "presetInterval", "btnPresetSave", "cmdPresetList", "presetFile", "btnPresetImport", "presetImportStatus"].every(id => html.includes(id)));
+check("页面标题已是 v0.12", html.includes("<title>协议解析工具 v0.12"));
+check("页面包含示例库导出/导入函数", html.includes("serializePresetConfig") && html.includes("parseImportedPreset") && html.includes("combinePresets") && html.includes("presetHasDemo") && html.includes("USER_PRESET_KEY"));
 check("页面包含记录导出/导入函数", html.includes("exportHex") && html.includes("parseRecording") && html.includes("exportJson"));
 check("页面包含趋势函数", html.includes("listNumericFields") && html.includes("trendSvgPath") && html.includes("pushTrend"));
 check("页面包含命令预置函数", html.includes("validatePreset") && html.includes("createScheduler") && html.includes("buildPresetFrame") && html.includes("renderCmdPresets"));
