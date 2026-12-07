@@ -80,6 +80,9 @@ node tests/cmdpreset.test.js
 # v0.11 新功能测试（ASCII 行协议 v1.1：$GPGGA / key=value 行）
 node tests/ascii.test.js
 
+# v0.14 新功能测试（协议库按名称搜索过滤）
+node tests/library-search.test.js
+
 # v0.13 新功能测试（协议库整库备份：导出备份 JSON / 从备份恢复）
 node tests/library-backup.test.js
 
@@ -101,6 +104,7 @@ python3 build.py   # 产物在 dist/protocol-tool.html
 - `src/recording.js` 通信记录导出/导入器（hex 文本 / JSON，自动识别格式，导出导入同一份代码）
 - `src/trend.js` 数值字段趋势（最近 N 帧序列、统计、SVG 折线坐标，浏览器与 Node 共用）
 - `src/cmdpreset.js` 命令预置与定时发送（预置校验、拼帧、循环调度器、列表序列化，浏览器与 Node 共用）
+- `src/library-search.js` 协议库按名称搜索过滤（纯前端过滤函数，关键字只匹配名称、大小写不敏感，浏览器与 Node 共用）
 - `src/library-backup.js` 协议库整库备份（导出备份 JSON / 从备份恢复：合并或替换，逐条校验，浏览器与 Node 共用）
 - `src/presets.js` 内置协议示例库（Modbus RTU / BLE 温湿度传感器预置）与示例 JSON 导出/导入（浏览器与 Node 共用）
 - `src/framing.js` 流式拆帧器（处理粘包 / 半包 / 杂字节，无长度字段的配置也可拆帧）
@@ -115,6 +119,7 @@ python3 build.py   # 产物在 dist/protocol-tool.html
 
 ## 版本
 
+- v0.14：协议库按名称搜索过滤——第 7 块协议库新增搜索框，输入关键字只显示名称匹配的条目（不区分大小写，忽略首尾空白；只按名称匹配，版本备注不参与；右侧显示“显示 N / M 条”）；搜索只是过滤显示，不改动库内容；无匹配时提示换关键字；顺带修了一个过滤后删除会删错条目的隐患（删除按条目本身定位，不再用过滤后的下标）（详见 CHANGELOG.md）
 - v0.13：协议库整库备份——本机协议库能一键导出为一个 JSON 备份文件（带格式标记与版本号，含全部配置的名称、版本备注与配置本体），换电脑时从备份文件恢复；恢复分合并（同名覆盖、其余保留）与替换整库两种方式，替换前弹确认框；恢复前逐条校验，不是备份文件、版本不支持、任一条配置坏了都整份拒绝，不会动现有配置（详见 CHANGELOG.md）
 - v0.12：示例库扩展——协议库和示例库里的配置都能导出为示例 JSON 文件发给别人，收到的配置 JSON 文件也能导入成新预置（先校验，坏配置不入库；导入的预置存本机浏览器，可删除，同名覆盖旧的；导入的预置没有示例帧，载入后只换配置）（详见 CHANGELOG.md）
 - v0.11：ASCII 行协议（配置格式 v1.1）——以换行结尾的文本行也能解析：GPS NMEA $GPGGA 语句（逗号分隔、$ 开头、*HH 异或校验）与 key=value 行；空字段记为 null、串口字节流按行自动拆帧；示例库新增两个 ASCII 预置；三端代码生成暂不支持 ASCII 配置，点生成时明确提示，Markdown 文档可正常生成（详见 CHANGELOG.md）

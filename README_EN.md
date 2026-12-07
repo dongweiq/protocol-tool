@@ -77,6 +77,9 @@ node tests/cmdpreset.test.js
 # v0.11 feature tests (ASCII line protocols v1.1: $GPGGA / key=value lines)
 node tests/ascii.test.js
 
+# v0.14 feature tests (protocol library search by name)
+node tests/library-search.test.js
+
 # v0.13 feature tests (protocol library full backup: export a backup JSON / restore from a backup)
 node tests/library-backup.test.js
 
@@ -98,6 +101,7 @@ python3 build.py   # output: dist/protocol-tool.html
 - `src/recording.js` communication log exporter/importer (hex text / JSON, auto-detects format, same code for export and import)
 - `src/trend.js` numeric field trend (last N frames, statistics, SVG line coordinates, shared by browser and Node)
 - `src/cmdpreset.js` command presets & timed sending (preset validation, frame building, loop scheduler, list serialization, shared by browser and Node)
+- `src/library-search.js` protocol library search by name (pure front-end filter: keyword matches names only, case-insensitive, shared by browser and Node)
 - `src/library-backup.js` protocol library full backup (export a backup JSON / restore from a backup: merge or replace, validated entry by entry, shared by browser and Node)
 - `src/presets.js` built-in protocol example library (Modbus RTU / BLE temperature/humidity sensor presets) and example JSON export/import (shared by browser and Node)
 - `src/framing.js` streaming frame splitter (handles sticky / partial frames and stray bytes; configs without a length field also work)
@@ -112,6 +116,7 @@ python3 build.py   # output: dist/protocol-tool.html
 
 ## Versions
 
+- v0.14: Protocol library search by name — section 7 gains a search box: typing a keyword shows only entries whose name matches (case-insensitive, leading/trailing spaces ignored; names only, version notes are not matched; the counter on the right shows "N / M shown"); searching only filters the display and never changes the library; when nothing matches, a hint suggests another keyword; also fixed a latent bug where deleting an entry while filtered could delete the wrong one (delete now locates the entry itself instead of using the filtered index) (see CHANGELOG.md)
 - v0.13: Protocol library full backup — the whole local protocol library can be exported as one JSON backup file (with a format marker and version, containing every config's name, version note, and config body) and restored on another computer; restore offers merge (same name overwritten, the rest kept) or replace-the-whole-library, with a confirmation dialog before replacing; each entry is validated before restoring, and a file that is not a backup, has an unsupported version, or contains any invalid config is rejected as a whole without touching the current library (see CHANGELOG.md)
 - v0.12: Example library expansion — any config in the protocol library or the example library can be exported as an example JSON file to share with colleagues, and a config JSON file received from a colleague can be imported as a new preset (validated first, invalid configs are rejected; imported presets are stored in the local browser, can be deleted, and replace an older preset with the same name; imported presets have no example frame, loading one only switches the config) (see CHANGELOG.md)
 - v0.11: ASCII line protocols (config format v1.1) — newline-terminated text lines can now be parsed: GPS NMEA $GPGGA sentences (comma-separated, $ prefix, *HH XOR checksum) and key=value lines; empty fields parse as null, serial byte streams are split into lines automatically; two ASCII presets added to the example library; three-platform code generation does not support ASCII configs yet and says so instead of generating wrong code, while Markdown documents generate normally (see CHANGELOG.md)
