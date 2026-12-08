@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>协议解析工具 v0.14 团队版</title>
+<title>协议解析工具 v0.15 团队版</title>
 <style>
   body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; margin: 0; background: #f5f6f8; color: #222; }
   header { background: #1f2733; color: #fff; padding: 12px 16px; font-size: 17px; font-weight: 600; }
@@ -96,6 +96,10 @@
     </div>
     <div class="row" style="margin-top:8px;">
       <input id="libSearch" placeholder="按名称搜索协议库，如：机器人（只匹配名称，不改动库内容）" style="flex:1;min-width:200px;">
+      <select id="libSort" style="min-width:170px;">
+        <option value="saved">排序：按保存时间倒序</option>
+        <option value="name">排序：按名称 A→Z</option>
+      </select>
       <span id="libSearchStatus" class="hint"></span>
     </div>
     <div id="libList" style="margin-top:8px;"></div>
@@ -213,6 +217,7 @@
 /*__CMDPRESET__*/
 /*__LIBBACKUP__*/
 /*__LIBSEARCH__*/
+/*__LIBSORT__*/
 /*__PRESET_CONFIGS__*/
 
 // ---------- 工具状态 ----------
@@ -591,7 +596,7 @@ function libRender() {
   const box = $("libList");
   if (!all.length) { box.innerHTML = '<span class="muted">协议库还是空的。把配置调好后，起个名字存进来，团队里其他人打开就能切换使用。</span>'; $("libSearchStatus").textContent = ""; return; }
   const kw = $("libSearch").value;
-  const list = filterLibraryByName(all, kw);
+  const list = sortLibrary(filterLibraryByName(all, kw), $("libSort").value);
   if (!list.length) { box.innerHTML = '<span class="muted">没有名称包含「' + kw.trim() + '」的条目，换个关键字或清空搜索框。</span>'; $("libSearchStatus").textContent = "0 / " + all.length + " 条"; return; }
   $("libSearchStatus").textContent = kw.trim() ? ("显示 " + list.length + " / " + all.length + " 条") : (all.length + " 条");
   box.innerHTML = "";
@@ -641,6 +646,7 @@ $("btnLibSave").addEventListener("click", () => {
 });
 libRender();
 $("libSearch").addEventListener("input", libRender);
+$("libSort").addEventListener("change", libRender);
 
 // ---------- 协议库整库备份（v0.13） ----------
 $("btnLibBackupExport").addEventListener("click", () => {

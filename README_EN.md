@@ -77,6 +77,9 @@ node tests/cmdpreset.test.js
 # v0.11 feature tests (ASCII line protocols v1.1: $GPGGA / key=value lines)
 node tests/ascii.test.js
 
+# v0.15 feature tests (protocol library sort toggle)
+node tests/library-sort.test.js
+
 # v0.14 feature tests (protocol library search by name)
 node tests/library-search.test.js
 
@@ -116,6 +119,7 @@ python3 build.py   # output: dist/protocol-tool.html
 
 ## Versions
 
+- v0.15: Protocol library sort toggle — section 7 gains a sort dropdown next to the search box: by save time, newest first (default), or by name A to Z (Chinese entries first in pinyin order, then English entries alphabetically, case-insensitive); sorting only changes the display order, never the library contents, and combines with the name search filter (see CHANGELOG.md)
 - v0.14: Protocol library search by name — section 7 gains a search box: typing a keyword shows only entries whose name matches (case-insensitive, leading/trailing spaces ignored; names only, version notes are not matched; the counter on the right shows "N / M shown"); searching only filters the display and never changes the library; when nothing matches, a hint suggests another keyword; also fixed a latent bug where deleting an entry while filtered could delete the wrong one (delete now locates the entry itself instead of using the filtered index) (see CHANGELOG.md)
 - v0.13: Protocol library full backup — the whole local protocol library can be exported as one JSON backup file (with a format marker and version, containing every config's name, version note, and config body) and restored on another computer; restore offers merge (same name overwritten, the rest kept) or replace-the-whole-library, with a confirmation dialog before replacing; each entry is validated before restoring, and a file that is not a backup, has an unsupported version, or contains any invalid config is rejected as a whole without touching the current library (see CHANGELOG.md)
 - v0.12: Example library expansion — any config in the protocol library or the example library can be exported as an example JSON file to share with colleagues, and a config JSON file received from a colleague can be imported as a new preset (validated first, invalid configs are rejected; imported presets are stored in the local browser, can be deleted, and replace an older preset with the same name; imported presets have no example frame, loading one only switches the config) (see CHANGELOG.md)
