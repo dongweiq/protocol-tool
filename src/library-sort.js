@@ -31,6 +31,38 @@ function sortLibrary(list, mode) {
   return out;
 }
 
+// ---------- 排序选择记忆（v0.16） ----------
+// 协议库的排序下拉选择存在本机 localStorage，下次打开沿用上次的选择。
+// storage 参数即 localStorage（浏览器里直接传 localStorage）；写成可注入参数是
+// 为了让 Node 测试能用假 storage 验证，浏览器与 Node 共用同一份代码。
+const LIB_SORT_PREF_KEY = "protocolToolLibrarySortV1";
+
+// 读出上次保存的排序方式：
+// - 没存过、存的值不是 "saved" / "name"、storage 不可用或读取抛错，一律回落到
+//   默认 "saved"（按保存时间倒序），绝不因为偏好读不到就让页面崩掉。
+function loadSortPref(storage) {
+  try {
+    if (!storage || typeof storage.getItem !== "function") return "saved";
+    const v = storage.getItem(LIB_SORT_PREF_KEY);
+    return v === "saved" || v === "name" ? v : "saved";
+  } catch (e) {
+    return "saved";
+  }
+}
+
+// 保存排序选择：mode 不是 "saved" / "name" 时抛错（与 sortLibrary 的校验一致）；
+// storage 不可用或写入抛错（如隐私模式禁写）时返回 false、不抛错，调用方无需处理。
+function saveSortPref(storage, mode) {
+  if (mode !== "saved" && mode !== "name") throw new Error("未知的排序方式：" + mode + "（应为 saved 或 name）");
+  try {
+    if (!storage || typeof storage.setItem !== "function") return false;
+    storage.setItem(LIB_SORT_PREF_KEY, mode);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { sortLibrary };
+  module.exports = { sortLibrary, loadSortPref, saveSortPref, LIB_SORT_PREF_KEY };
 }
