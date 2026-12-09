@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>协议解析工具 v0.15 团队版</title>
+<title>协议解析工具 v0.16 团队版</title>
 <style>
   body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; margin: 0; background: #f5f6f8; color: #222; }
   header { background: #1f2733; color: #fff; padding: 12px 16px; font-size: 17px; font-weight: 600; }
@@ -2138,8 +2138,40 @@ function sortLibrary(list, mode) {
   return out;
 }
 
+// ---------- 排序选择记忆（v0.16） ----------
+// 协议库的排序下拉选择存在本机 localStorage，下次打开沿用上次的选择。
+// storage 参数即 localStorage（浏览器里直接传 localStorage）；写成可注入参数是
+// 为了让 Node 测试能用假 storage 验证，浏览器与 Node 共用同一份代码。
+const LIB_SORT_PREF_KEY = "protocolToolLibrarySortV1";
+
+// 读出上次保存的排序方式：
+// - 没存过、存的值不是 "saved" / "name"、storage 不可用或读取抛错，一律回落到
+//   默认 "saved"（按保存时间倒序），绝不因为偏好读不到就让页面崩掉。
+function loadSortPref(storage) {
+  try {
+    if (!storage || typeof storage.getItem !== "function") return "saved";
+    const v = storage.getItem(LIB_SORT_PREF_KEY);
+    return v === "saved" || v === "name" ? v : "saved";
+  } catch (e) {
+    return "saved";
+  }
+}
+
+// 保存排序选择：mode 不是 "saved" / "name" 时抛错（与 sortLibrary 的校验一致）；
+// storage 不可用或写入抛错（如隐私模式禁写）时返回 false、不抛错，调用方无需处理。
+function saveSortPref(storage, mode) {
+  if (mode !== "saved" && mode !== "name") throw new Error("未知的排序方式：" + mode + "（应为 saved 或 name）");
+  try {
+    if (!storage || typeof storage.setItem !== "function") return false;
+    storage.setItem(LIB_SORT_PREF_KEY, mode);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { sortLibrary };
+  module.exports = { sortLibrary, loadSortPref, saveSortPref, LIB_SORT_PREF_KEY };
 }
 
 const PRESET_CONFIGS = {
@@ -2811,9 +2843,12 @@ $("btnLibSave").addEventListener("click", () => {
   libSaveAll(list);
   libRender();
 });
+// 打开时先恢复上次的排序选择（没存过或存的值非法时默认按保存时间倒序）。
+$("libSort").value = loadSortPref(localStorage);
 libRender();
 $("libSearch").addEventListener("input", libRender);
-$("libSort").addEventListener("change", libRender);
+// 切换排序时把选择存到本机，下次打开沿用；存失败也不影响本次渲染。
+$("libSort").addEventListener("change", () => { saveSortPref(localStorage, $("libSort").value); libRender(); });
 
 // ---------- 协议库整库备份（v0.13） ----------
 $("btnLibBackupExport").addEventListener("click", () => {
