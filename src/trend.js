@@ -57,6 +57,13 @@ function trendStats(series) {
   };
 }
 
+// 按采集顺序导出 CSV；序列不存时间戳，用 1 起的序号表示先后。
+function trendToCsv(series, opts = {}) {
+  const pts = series && Array.isArray(series.points) ? series.points : [];
+  const header = opts.unit ? `序号,数值（${opts.unit}）` : "序号,数值";
+  return [header, ...pts.map((value, i) => `${i + 1},${String(value)}`)].join("\n") + "\n";
+}
+
 // 把序列算成 SVG 折线：{path, points}，points 是 [[x, y], ...] 的像素坐标。
 // 只有一个点时画不出线，返回空 path 但保留该点坐标，网页可以在那画个圆点；
 // 全相等（一条水平线）时 y 取画布中间，避免除以零。
@@ -79,6 +86,6 @@ function trendSvgPath(series, width, height, pad) {
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     NUMERIC_TYPES, DEFAULT_WINDOW,
-    listNumericFields, createTrend, pushTrend, resetTrend, trendStats, trendSvgPath,
+    listNumericFields, createTrend, pushTrend, resetTrend, trendStats, trendToCsv, trendSvgPath,
   };
 }
