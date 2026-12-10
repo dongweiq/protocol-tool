@@ -3,6 +3,47 @@
 // 这是团队版的核心：一处修改定义，三端代码和文档一起重新生成，永远一致。
 
 const CG_TYPE_SIZE = { uint8: 1, int8: 1, uint16: 2, int16: 2, uint32: 4, int32: 4, float32: 4, enum: 1, bits: 1 };
+const TOOL_VERSION = "v0.19";
+
+function canonicalStringify(value) {
+  if (Array.isArray(value)) return JSON.stringify(value.map(canonicalizeValue));
+  return JSON.stringify(canonicalizeValue(value));
+}
+
+function canonicalizeValue(value) {
+  if (Array.isArray(value)) return value.map(canonicalizeValue);
+  if (value && typeof value === "object") {
+    const sorted = {};
+    for (const key of Object.keys(value).sort()) sorted[key] = canonicalizeValue(value[key]);
+    return sorted;
+  }
+  return value;
+}
+
+function configHash(config) {
+  const bytes = new TextEncoder().encode(canonicalStringify(config));
+  let hash = 0x811c9dc5;
+  for (const byte of bytes) hash = Math.imul(hash ^ byte, 0x01000193) >>> 0;
+  return hash.toString(16).padStart(8, "0");
+}
+
+function configStamp(config) {
+  return {
+    name: config.name || "未命名配置",
+    version: config.version || "未标注",
+    hash: configHash(config),
+  };
+}
+
+function generatedHeader(config, comment) {
+  const stamp = configStamp(config);
+  return [
+    `${comment} 本文件由 protocol-tool ${TOOL_VERSION} 自动生成，请勿手工修改`,
+    `${comment} 配置：${stamp.name}`,
+    `${comment} 配置版本：${stamp.version}`,
+    `${comment} 配置哈希：${stamp.hash}`,
+  ].join("\n");
+}
 
 // ASCII 行协议（v1.1）配置暂不支持生成 JS / Python / C 解析代码：
 // 三端运行时都是按字节偏移解析二进制帧的，行文本解析是另一套逻辑，
@@ -36,6 +77,10 @@ function generateMarkdown(config) {
   if (isAsciiCfg(config)) return generateMarkdownAscii(config);
   const lines = [];
   lines.push(`# ${config.name || "协议文档"}`);
+  const stamp = configStamp(config);
+  lines.push(`- 配置版本：${stamp.version}`);
+  lines.push(`- 配置哈希：${stamp.hash}`);
+  lines.push(`- 生成工具：protocol-tool ${TOOL_VERSION}`);
   lines.push("");
   lines.push("> 本文档由协议配置自动生成，请勿手工修改。协议有变更时改配置后重新生成。");
   lines.push("");
@@ -69,6 +114,10 @@ function generateMarkdownAscii(config) {
   const mode = fr.mode || "delimited";
   const lines = [];
   lines.push(`# ${config.name || "协议文档"}`);
+  const stamp = configStamp(config);
+  lines.push(`- 配置版本：${stamp.version}`);
+  lines.push(`- 配置哈希：${stamp.hash}`);
+  lines.push(`- 生成工具：protocol-tool ${TOOL_VERSION}`);
   lines.push("");
   lines.push("> 本文档由协议配置自动生成，请勿手工修改。协议有变更时改配置后重新生成。");
   lines.push("");
@@ -140,7 +189,7 @@ if(typeof module!=="undefined"&&module.exports){module.exports={parseFrame};}`;
 
 function generateJS(config) {
   assertNotAscii(config, "JS");
-  return `"use strict";\n// 由协议配置自动生成：${config.name || ""}\nconst CONFIG = ${JSON.stringify(config, null, 2)};\n${JS_RUNTIME}\n`;
+  return `${generatedHeader(config, "//")}\n\n"use strict";\nconst CONFIG = ${JSON.stringify(config, null, 2)};\n${JS_RUNTIME}\n`;
 }
 
 const PY_RUNTIME = `
@@ -196,14 +245,20 @@ def parse_frame(data):
 
 function generatePython(config) {
   assertNotAscii(config, "Python");
-  return `# 由协议配置自动生成：${config.name || ""}\nimport json\nCONFIG = json.loads(r'''${JSON.stringify(config, null, 2)}''')\n${PY_RUNTIME}\n`;
+  return `${generatedHeader(config, "#")}\n\nimport json\nCONFIG = json.loads(r'''${JSON.stringify(config, null, 2)}''')\n${PY_RUNTIME}\n`;
 }
 
 function generateC(config) {
   assertNotAscii(config, "C");
   const cs = config.frame.checksum || { type: "none", size: 0 };
   const lines = [];
-  lines.push(`/* 由协议配置自动生成：${config.name || ""}`);
+  const stamp = configStamp(config);
+  lines.push(`/* 本文件由 protocol-tool ${TOOL_VERSION} 自动生成，请勿手工修改`);
+  lines.push(` * 配置：${stamp.name}`);
+  lines.push(` * 配置版本：${stamp.version}`);
+  lines.push(` * 配置哈希：${stamp.hash}`);
+  lines.push(" */");
+  lines.push("/*");
   lines.push(" * values[] 按当前命令的字段顺序存放物理值（bits/enum 存原始值），names[] 为对应字段名。 */");
   lines.push("#include <stdint.h>");
   lines.push("#include <stddef.h>");
@@ -257,5 +312,5 @@ function generateC(config) {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { generateJS, generatePython, generateC, generateMarkdown, layout };
+  module.exports = { canonicalStringify, configHash, configStamp, generateJS, generatePython, generateC, generateMarkdown, layout, TOOL_VERSION };
 }

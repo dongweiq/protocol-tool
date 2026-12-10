@@ -17,8 +17,8 @@ const tmp = "/tmp/protocol-tool-dist-check.js";
 fs.writeFileSync(tmp, m[1]);
 try { execSync(`node --check ${tmp}`, { stdio: "pipe" }); check("内联脚本语法检查通过（无同名声明冲突）", true); }
 catch (e) { check("内联脚本语法检查通过（无同名声明冲突）：" + e.stderr.toString().split("\n")[0], false); }
-check("页面包含 v0.18 全部功能块", ["btnCsvImport", "btnXlsxImport", "xlsxFile", "btnBuild", "btnSendSerial", "btnSendBle", "sendCmd", "presetList", "btnExportHex", "btnExportJson", "recFile", "btnImportRec", "trendField", "trendWindow", "trendSvg", "trendPath", "trendStats", "btnTrendClear", "trendExportCsv", "presetName", "presetCmd", "presetVals", "presetInterval", "btnPresetSave", "cmdPresetList", "presetFile", "btnPresetImport", "presetImportStatus", "btnLibBackupExport", "libBackupFile", "libBackupMode", "btnLibBackupRestore", "libBackupStatus", "libSearch", "libSearchStatus", "libSort"].every(id => html.includes(id)));
-check("页面标题已是 v0.18", html.includes("<title>协议解析工具 v0.18"));
+check("页面包含 v0.19 全部功能块", ["btnCsvImport", "btnXlsxImport", "xlsxFile", "btnBuild", "btnSendSerial", "btnSendBle", "sendCmd", "presetList", "btnExportHex", "btnExportJson", "recFile", "btnImportRec", "trendField", "trendWindow", "trendSvg", "trendPath", "trendStats", "btnTrendClear", "trendExportCsv", "presetName", "presetCmd", "presetVals", "presetInterval", "btnPresetSave", "cmdPresetList", "presetFile", "btnPresetImport", "presetImportStatus", "btnLibBackupExport", "libBackupFile", "libBackupMode", "btnLibBackupRestore", "libBackupStatus", "libSearch", "libSearchStatus", "libSort"].every(id => html.includes(id)));
+check("页面标题已是 v0.19", html.includes("<title>协议解析工具 v0.19"));
 check("页面包含协议库按名称搜索函数", html.includes("filterLibraryByName"));
 check("页面包含协议库排序函数", html.includes("sortLibrary"));
 check("页面包含协议库条目改名函数与按钮", html.includes("renameLibraryEntry") && html.includes("改名"));

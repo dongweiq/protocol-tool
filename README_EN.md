@@ -128,6 +128,7 @@ python3 build.py   # output: dist/protocol-tool.html
 
 ## Versions
 
+- v0.19: Config version stamps — generated JS / Python / C code and Markdown protocol docs include the config version, config hash, and tool version; object key order does not affect the hash, and a missing version is clearly marked so teams can verify generated artifacts (see CHANGELOG.md)
 - v0.18: Rename protocol library entries — every row in section 7 gains a "Rename" button: type a new name and the entry is renamed in place (no need to delete and re-save); renaming only changes the name, leaving the version note, save time, and config untouched; the new name must be non-empty and must not duplicate another entry's name, and a failed rename reports the reason (see CHANGELOG.md)
 - v0.17: Trend data CSV export — section 11 gains an "Export CSV" button to export the current series in collection order (indices start at 1, values use their original string representation, and the header includes the selected field's unit); filenames include the field name and timestamp, and an empty series shows a hint without downloading a file (see CHANGELOG.md)
 - v0.16: Remember sort choice locally — the section 7 sort dropdown choice is saved to localStorage, so the tool reuses the last sort order (by save time, newest first, or by name A to Z) next time it opens; when nothing was saved, the saved value is invalid, or the browser blocks storage, it falls back to the default newest-first order without affecting normal use (see CHANGELOG.md)
