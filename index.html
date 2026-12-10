@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>协议解析工具 v0.18 团队版</title>
+<title>协议解析工具 v0.19 团队版</title>
 <style>
   body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; margin: 0; background: #f5f6f8; color: #222; }
   header { background: #1f2733; color: #fff; padding: 12px 16px; font-size: 17px; font-weight: 600; }
@@ -28,7 +28,7 @@
 </style>
 </head>
 <body>
-<header>协议解析工具 <small>v0.12 团队版 · 配置驱动 · 数据只在本机处理</small></header>
+<header>协议解析工具 <small>v0.19 团队版 · 配置驱动 · 数据只在本机处理</small></header>
 <main>
   <section>
     <h3>1. 连接设备（可选，先用模拟或粘贴也能跑通全流程）</h3>
@@ -275,7 +275,8 @@ const DEFAULT_CONFIG = {
       "size": 1
     }
   },
-  "name": "示例设备-机器人状态协议"
+  "name": "示例设备-机器人状态协议",
+  "version": "1.0"
 };
 "use strict";
 // 协议解析引擎 v1：读配置 -> 把原始字节拆成字段。浏览器和 Node 都能跑。
@@ -621,6 +622,47 @@ if (typeof module !== "undefined" && module.exports) {
 // 这是团队版的核心：一处修改定义，三端代码和文档一起重新生成，永远一致。
 
 const CG_TYPE_SIZE = { uint8: 1, int8: 1, uint16: 2, int16: 2, uint32: 4, int32: 4, float32: 4, enum: 1, bits: 1 };
+const TOOL_VERSION = "v0.19";
+
+function canonicalStringify(value) {
+  if (Array.isArray(value)) return JSON.stringify(value.map(canonicalizeValue));
+  return JSON.stringify(canonicalizeValue(value));
+}
+
+function canonicalizeValue(value) {
+  if (Array.isArray(value)) return value.map(canonicalizeValue);
+  if (value && typeof value === "object") {
+    const sorted = {};
+    for (const key of Object.keys(value).sort()) sorted[key] = canonicalizeValue(value[key]);
+    return sorted;
+  }
+  return value;
+}
+
+function configHash(config) {
+  const bytes = new TextEncoder().encode(canonicalStringify(config));
+  let hash = 0x811c9dc5;
+  for (const byte of bytes) hash = Math.imul(hash ^ byte, 0x01000193) >>> 0;
+  return hash.toString(16).padStart(8, "0");
+}
+
+function configStamp(config) {
+  return {
+    name: config.name || "未命名配置",
+    version: config.version || "未标注",
+    hash: configHash(config),
+  };
+}
+
+function generatedHeader(config, comment) {
+  const stamp = configStamp(config);
+  return [
+    `${comment} 本文件由 protocol-tool ${TOOL_VERSION} 自动生成，请勿手工修改`,
+    `${comment} 配置：${stamp.name}`,
+    `${comment} 配置版本：${stamp.version}`,
+    `${comment} 配置哈希：${stamp.hash}`,
+  ].join("\n");
+}
 
 // ASCII 行协议（v1.1）配置暂不支持生成 JS / Python / C 解析代码：
 // 三端运行时都是按字节偏移解析二进制帧的，行文本解析是另一套逻辑，
@@ -654,6 +696,10 @@ function generateMarkdown(config) {
   if (isAsciiCfg(config)) return generateMarkdownAscii(config);
   const lines = [];
   lines.push(`# ${config.name || "协议文档"}`);
+  const stamp = configStamp(config);
+  lines.push(`- 配置版本：${stamp.version}`);
+  lines.push(`- 配置哈希：${stamp.hash}`);
+  lines.push(`- 生成工具：protocol-tool ${TOOL_VERSION}`);
   lines.push("");
   lines.push("> 本文档由协议配置自动生成，请勿手工修改。协议有变更时改配置后重新生成。");
   lines.push("");
@@ -687,6 +733,10 @@ function generateMarkdownAscii(config) {
   const mode = fr.mode || "delimited";
   const lines = [];
   lines.push(`# ${config.name || "协议文档"}`);
+  const stamp = configStamp(config);
+  lines.push(`- 配置版本：${stamp.version}`);
+  lines.push(`- 配置哈希：${stamp.hash}`);
+  lines.push(`- 生成工具：protocol-tool ${TOOL_VERSION}`);
   lines.push("");
   lines.push("> 本文档由协议配置自动生成，请勿手工修改。协议有变更时改配置后重新生成。");
   lines.push("");
@@ -758,7 +808,7 @@ if(typeof module!=="undefined"&&module.exports){module.exports={parseFrame};}`;
 
 function generateJS(config) {
   assertNotAscii(config, "JS");
-  return `"use strict";\n// 由协议配置自动生成：${config.name || ""}\nconst CONFIG = ${JSON.stringify(config, null, 2)};\n${JS_RUNTIME}\n`;
+  return `${generatedHeader(config, "//")}\n\n"use strict";\nconst CONFIG = ${JSON.stringify(config, null, 2)};\n${JS_RUNTIME}\n`;
 }
 
 const PY_RUNTIME = `
@@ -814,14 +864,20 @@ def parse_frame(data):
 
 function generatePython(config) {
   assertNotAscii(config, "Python");
-  return `# 由协议配置自动生成：${config.name || ""}\nimport json\nCONFIG = json.loads(r'''${JSON.stringify(config, null, 2)}''')\n${PY_RUNTIME}\n`;
+  return `${generatedHeader(config, "#")}\n\nimport json\nCONFIG = json.loads(r'''${JSON.stringify(config, null, 2)}''')\n${PY_RUNTIME}\n`;
 }
 
 function generateC(config) {
   assertNotAscii(config, "C");
   const cs = config.frame.checksum || { type: "none", size: 0 };
   const lines = [];
-  lines.push(`/* 由协议配置自动生成：${config.name || ""}`);
+  const stamp = configStamp(config);
+  lines.push(`/* 本文件由 protocol-tool ${TOOL_VERSION} 自动生成，请勿手工修改`);
+  lines.push(` * 配置：${stamp.name}`);
+  lines.push(` * 配置版本：${stamp.version}`);
+  lines.push(` * 配置哈希：${stamp.hash}`);
+  lines.push(" */");
+  lines.push("/*");
   lines.push(" * values[] 按当前命令的字段顺序存放物理值（bits/enum 存原始值），names[] 为对应字段名。 */");
   lines.push("#include <stdint.h>");
   lines.push("#include <stddef.h>");
@@ -875,7 +931,7 @@ function generateC(config) {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { generateJS, generatePython, generateC, generateMarkdown, layout };
+  module.exports = { canonicalStringify, configHash, configStamp, generateJS, generatePython, generateC, generateMarkdown, layout, TOOL_VERSION };
 }
 
 "use strict";
