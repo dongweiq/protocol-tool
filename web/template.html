@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>协议解析工具 v0.19 团队版</title>
+<title>协议解析工具 v0.20 团队版</title>
 <style>
   body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; margin: 0; background: #f5f6f8; color: #222; }
   header { background: #1f2733; color: #fff; padding: 12px 16px; font-size: 17px; font-weight: 600; }
@@ -28,7 +28,7 @@
 </style>
 </head>
 <body>
-<header>协议解析工具 <small>v0.19 团队版 · 配置驱动 · 数据只在本机处理</small></header>
+<header>协议解析工具 <small>v0.20 团队版 · 配置驱动 · 数据只在本机处理</small></header>
 <main>
   <section>
     <h3>1. 连接设备（可选，先用模拟或粘贴也能跑通全流程）</h3>
@@ -220,6 +220,7 @@
 /*__LIBSEARCH__*/
 /*__LIBSORT__*/
 /*__LIBRENAME__*/
+/*__LIBDUPLICATE__*/
 /*__PRESET_CONFIGS__*/
 
 // ---------- 工具状态 ----------
@@ -631,24 +632,37 @@ function libRender() {
     });
     const btnRename = document.createElement("button");
     btnRename.textContent = "改名";
-    // 注意：列表可能被搜索过滤或排序过，改名要按条目本身在整库里的位置，不能用过滤后的下标。
+    // 注意：列表可能被搜索过滤或排序过；item 来自本次渲染的 all，不能再用 libLoad() 读出的新对象 indexOf(item)。
     btnRename.addEventListener("click", () => {
       const input = prompt("给「" + item.name + "」起个新名字：", item.name);
       if (input === null) return;
       try {
-        const l = libLoad();
-        const i = l.indexOf(item);
+        const i = all.indexOf(item);
         if (i < 0) { $("cfgStatus").textContent = "改名失败：这条配置已经不在协议库里了"; return; }
-        libSaveAll(renameLibraryEntry(l, i, input));
+        const oldName = item.name;
+        libSaveAll(renameLibraryEntry(all, i, input));
         libRender();
-        $("cfgStatus").textContent = "已改名：「" + item.name + "」→「" + input.trim() + "」";
+        $("cfgStatus").textContent = "已改名：「" + oldName + "」→「" + input.trim() + "」";
       } catch (e) { $("cfgStatus").textContent = "改名失败：" + e.message; }
+    });
+    const btnDuplicate = document.createElement("button");
+    btnDuplicate.textContent = "复制一份";
+    btnDuplicate.addEventListener("click", () => {
+      try {
+        const i = all.indexOf(item);
+        if (i < 0) { $("cfgStatus").textContent = "复制失败：这条配置已经不在协议库里了"; return; }
+        const next = duplicateLibraryEntry(all, i, new Date().toLocaleString());
+        const copy = next[i + 1];
+        libSaveAll(next);
+        libRender();
+        $("cfgStatus").textContent = "已复制：「" + item.name + "」→「" + copy.name + "」";
+      } catch (e) { $("cfgStatus").textContent = "复制失败：" + e.message; }
     });
     const btnDel = document.createElement("button");
     btnDel.textContent = "删除";
-    // 注意：列表可能被搜索过滤过，删除要按条目本身在整库里的位置，不能用过滤后的下标。
-    btnDel.addEventListener("click", () => { const l = libLoad(); const i = l.indexOf(item); if (i >= 0) { l.splice(i, 1); libSaveAll(l); } libRender(); });
-    row.append(label, btnUse, btnExp, btnRename, btnDel);
+    // 注意：列表可能被搜索过滤或排序过，删除也要用本次渲染的 all 定位。
+    btnDel.addEventListener("click", () => { const i = all.indexOf(item); if (i >= 0) { all.splice(i, 1); libSaveAll(all); } libRender(); });
+    row.append(label, btnUse, btnExp, btnRename, btnDuplicate, btnDel);
     box.appendChild(row);
   });
 }

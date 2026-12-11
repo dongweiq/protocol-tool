@@ -14,7 +14,7 @@ The idea of this tool is: **don't standardize the protocol contents, standardize
 
 - Live parsing: raw frames are split into named fields with units, and checksum failures or bad headers are flagged on the spot
 - One config, many outputs: the same config generates **JS / Python / C parser code** and a **Markdown protocol document** — regenerate after a protocol change and all three stay in sync (verified by automated three-way consistency tests)
-- Protocol library: save a tuned config with a name and version note, and teammates can switch to the same protocol with one click; the whole library can be exported as one backup JSON file and restored on another computer (merge or replace, validated entry by entry, a broken file is rejected as a whole)
+- Protocol library: save a tuned config with a name and version note, and teammates can switch to the same protocol with one click; duplicate an entry to create a variant to edit; the whole library can be exported as one backup JSON file and restored on another computer (merge or replace, validated entry by entry, a broken file is rejected as a whole)
 - Record / replay: the whole bring-up session is recorded and can be replayed later to reproduce a problem
 - Frame builder: the inverse of parsing — fill in field values in the tool and it assembles a complete frame (length and checksum computed automatically), ready to send to the device over serial / Bluetooth without hand-computing bytes
 - Command presets & timed sending: save frequently used commands as one-click buttons, and send them repeatedly on an interval (watchdog / polling scenarios) — minimum interval 100 ms, sends once immediately on start, and stops automatically with a message if sending fails
@@ -80,6 +80,9 @@ node tests/ascii.test.js
 # v0.18 feature tests (rename protocol library entries)
 node tests/library-rename.test.js
 
+# v0.20 feature tests (duplicate protocol library entries)
+node tests/library-duplicate.test.js
+
 # v0.17 feature tests (trend data CSV export)
 node tests/trend-csv.test.js
 
@@ -128,6 +131,7 @@ python3 build.py   # output: dist/protocol-tool.html
 
 ## Versions
 
+- v0.20: Duplicate protocol library entries — every row gains a "Duplicate" button that inserts a copy immediately after the original, with an automatically numbered copy name when needed; config is deep-copied while the version note and custom fields are kept; also fixes rename/delete lookups that failed after reloading the library as new objects (see CHANGELOG.md)
 - v0.19: Config version stamps — generated JS / Python / C code and Markdown protocol docs include the config version, config hash, and tool version; object key order does not affect the hash, and a missing version is clearly marked so teams can verify generated artifacts (see CHANGELOG.md)
 - v0.18: Rename protocol library entries — every row in section 7 gains a "Rename" button: type a new name and the entry is renamed in place (no need to delete and re-save); renaming only changes the name, leaving the version note, save time, and config untouched; the new name must be non-empty and must not duplicate another entry's name, and a failed rename reports the reason (see CHANGELOG.md)
 - v0.17: Trend data CSV export — section 11 gains an "Export CSV" button to export the current series in collection order (indices start at 1, values use their original string representation, and the header includes the selected field's unit); filenames include the field name and timestamp, and an empty series shows a hint without downloading a file (see CHANGELOG.md)

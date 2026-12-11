@@ -30,7 +30,7 @@ check("配置哈希为八位小写十六进制", /^[0-9a-f]{8}$/.test(stamp.hash
 for (const [name, generate] of [["JS", generateJS], ["Python", generatePython], ["C", generateC], ["Markdown", generateMarkdown]]) {
   const output = generate(config);
   check(name + " 产物包含配置版本与哈希", output.includes("配置版本：" + stamp.version) && output.includes("配置哈希：" + stamp.hash));
-  check(name + " 产物包含工具版本", output.includes("protocol-tool v0.19"));
+  check(name + " 产物包含工具版本", output.includes("protocol-tool v0.20"));
 }
 
 console.log(`\n结果：${passed} 通过，${failed} 失败`);

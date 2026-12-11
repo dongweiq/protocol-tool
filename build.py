@@ -20,6 +20,7 @@ libbackup = (root / "src" / "library-backup.js").read_text(encoding="utf-8")
 libsearch = (root / "src" / "library-search.js").read_text(encoding="utf-8")
 libsort = (root / "src" / "library-sort.js").read_text(encoding="utf-8")
 librename = (root / "src" / "library-rename.js").read_text(encoding="utf-8")
+libduplicate = (root / "src" / "library-duplicate.js").read_text(encoding="utf-8")
 preset_configs = {
     "modbus-rtu": json.loads((root / "examples" / "modbus-rtu-read-registers.json").read_text(encoding="utf-8")),
     "ble-sensor": json.loads((root / "examples" / "ble-sensor.json").read_text(encoding="utf-8")),
@@ -42,6 +43,7 @@ out = out.replace("/*__LIBBACKUP__*/", libbackup)
 out = out.replace("/*__LIBSEARCH__*/", libsearch)
 out = out.replace("/*__LIBSORT__*/", libsort)
 out = out.replace("/*__LIBRENAME__*/", librename)
+out = out.replace("/*__LIBDUPLICATE__*/", libduplicate)
 out = out.replace("/*__PRESET_CONFIGS__*/", "const PRESET_CONFIGS = " + json.dumps(preset_configs, ensure_ascii=False, indent=2) + ";")
 out = out.replace("/*__CONFIG__*/", "const DEFAULT_CONFIG = " + json.dumps(cfg, ensure_ascii=False, indent=2) + ";")
 
