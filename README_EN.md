@@ -15,7 +15,7 @@ The idea of this tool is: **don't standardize the protocol contents, standardize
 - Live parsing: raw frames are split into named fields with units, and checksum failures or bad headers are flagged on the spot
 - One config, many outputs: the same config generates **JS / Python / C parser code** and a **Markdown protocol document** — regenerate after a protocol change and all three stay in sync (verified by automated three-way consistency tests)
 - Protocol library: save a tuned config with a name and version note, and teammates can switch to the same protocol with one click; duplicate an entry to create a variant to edit; the whole library can be exported as one backup JSON file and restored on another computer (merge or replace, validated entry by entry, a broken file is rejected as a whole)
-- Record / replay: the whole bring-up session is recorded and can be replayed later to reproduce a problem
+- Record / replay: the whole bring-up session is recorded and can be replayed later to reproduce a problem; the recording list can be filtered by command to view only one command's frames (filtering only affects viewing — replay and export still cover all frames)
 - Frame builder: the inverse of parsing — fill in field values in the tool and it assembles a complete frame (length and checksum computed automatically), ready to send to the device over serial / Bluetooth without hand-computing bytes
 - Command presets & timed sending: save frequently used commands as one-click buttons, and send them repeatedly on an interval (watchdog / polling scenarios) — minimum interval 100 ms, sends once immediately on start, and stops automatically with a message if sending fails
 - Protocol table import: pick an existing Excel protocol table (.xlsx file) directly, or paste it as CSV, and get a draft protocol config in one click — no need to hand-write a config from scratch
@@ -80,6 +80,9 @@ node tests/ascii.test.js
 # v0.18 feature tests (rename protocol library entries)
 node tests/library-rename.test.js
 
+# v0.21 feature tests (filter recordings by command)
+node tests/recording-filter.test.js
+
 # v0.20 feature tests (duplicate protocol library entries)
 node tests/library-duplicate.test.js
 
@@ -114,6 +117,7 @@ python3 build.py   # output: dist/protocol-tool.html
 - `src/parser.js` protocol parsing engine (shared by browser and Node)
 - `src/encoder.js` frame encoder (the inverse of parsing)
 - `src/recording.js` communication log exporter/importer (hex text / JSON, auto-detects format, same code for export and import)
+- `src/recording-filter.js` filter recordings by command (extracts the command key per current config, ASCII line protocols included; pure functions shared by browser and Node)
 - `src/trend.js` numeric field trend (last N frames, statistics, SVG line coordinates, shared by browser and Node)
 - `src/cmdpreset.js` command presets & timed sending (preset validation, frame building, loop scheduler, list serialization, shared by browser and Node)
 - `src/library-search.js` protocol library search by name (pure front-end filter: keyword matches names only, case-insensitive, shared by browser and Node)
@@ -131,6 +135,7 @@ python3 build.py   # output: dist/protocol-tool.html
 
 ## Versions
 
+- v0.21: Filter recordings by command — section 4 gains a command dropdown and a recording list; the dropdown filters by commands actually present in the recording (with frame counts and command names, unrecognized frames grouped separately), and the list keeps original frame numbers and times; command keys are extracted per the current config for both binary and ASCII line protocols, and filtering only affects viewing — replay and export still cover all frames (see CHANGELOG.md)
 - v0.20: Duplicate protocol library entries — every row gains a "Duplicate" button that inserts a copy immediately after the original, with an automatically numbered copy name when needed; config is deep-copied while the version note and custom fields are kept; also fixes rename/delete lookups that failed after reloading the library as new objects (see CHANGELOG.md)
 - v0.19: Config version stamps — generated JS / Python / C code and Markdown protocol docs include the config version, config hash, and tool version; object key order does not affect the hash, and a missing version is clearly marked so teams can verify generated artifacts (see CHANGELOG.md)
 - v0.18: Rename protocol library entries — every row in section 7 gains a "Rename" button: type a new name and the entry is renamed in place (no need to delete and re-save); renaming only changes the name, leaving the version note, save time, and config untouched; the new name must be non-empty and must not duplicate another entry's name, and a failed rename reports the reason (see CHANGELOG.md)

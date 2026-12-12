@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>协议解析工具 v0.20 团队版</title>
+<title>协议解析工具 v0.21 团队版</title>
 <style>
   body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; margin: 0; background: #f5f6f8; color: #222; }
   header { background: #1f2733; color: #fff; padding: 12px 16px; font-size: 17px; font-weight: 600; }
@@ -25,10 +25,11 @@
   #config { min-height: 170px; }
   #hexIn { min-height: 52px; }
   .status { font-size: 12.5px; color: #444; }
+  #recList { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.65; max-height: 240px; overflow-y: auto; white-space: pre-wrap; word-break: break-all; margin-top: 6px; }
 </style>
 </head>
 <body>
-<header>协议解析工具 <small>v0.20 团队版 · 配置驱动 · 数据只在本机处理</small></header>
+<header>协议解析工具 <small>v0.21 团队版 · 配置驱动 · 数据只在本机处理</small></header>
 <main>
   <section>
     <h3>1. 连接设备（可选，先用模拟或粘贴也能跑通全流程）</h3>
@@ -66,7 +67,14 @@
       <input type="file" id="recFile" accept=".txt,.json" style="flex:1;min-width:180px;">
       <button id="btnImportRec" class="primary">导入记录文件并回放</button>
     </div>
-    <div class="muted">联调时打开录制，所有收到的帧都会存下来；回去点回放就能重现当时的解析过程，方便复盘和发给别人复现问题。导出的文件（hex 文本每行一帧、JSON 带配置名）可以直接发给同事，对方导入后点回放就能看到同样的解析结果。</div>
+    <div class="row" style="margin-top:8px;">
+      <select id="recCmdFilter" style="flex:1;min-width:200px;">
+        <option value="all">按命令过滤：全部命令</option>
+      </select>
+      <span id="recFilterStatus" class="status"></span>
+    </div>
+    <div id="recList"></div>
+    <div class="muted">联调时打开录制，所有收到的帧都会存下来；回去点回放就能重现当时的解析过程，方便复盘和发给别人复现问题。导出的文件（hex 文本每行一帧、JSON 带配置名）可以直接发给同事，对方导入后点回放就能看到同样的解析结果。录制列表太长时可用上面的下拉按命令字过滤，只看某一命令的帧（盯某个寄存器的往返）；过滤只影响列表查看，回放与导出仍是全部帧。</div>
   </section>
 
   <section>
@@ -622,7 +630,7 @@ if (typeof module !== "undefined" && module.exports) {
 // 这是团队版的核心：一处修改定义，三端代码和文档一起重新生成，永远一致。
 
 const CG_TYPE_SIZE = { uint8: 1, int8: 1, uint16: 2, int16: 2, uint32: 4, int32: 4, float32: 4, enum: 1, bits: 1 };
-const TOOL_VERSION = "v0.20";
+const TOOL_VERSION = "v0.21";
 
 function canonicalStringify(value) {
   if (Array.isArray(value)) return JSON.stringify(value.map(canonicalizeValue));
@@ -1762,6 +1770,127 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 "use strict";
+// 录制记录按命令过滤查看（v0.21）：录制列表太长时，按命令字筛出只看某一命令的帧。
+// 纯函数，不改动录制数据本身；浏览器与 Node 共用（与 recording.js 同一套写法）。
+// 命令字按当前配置提取：二进制协议读 commandField 的 offset/size 字节，
+// ASCII 行协议读 delimited 的命令 token 或 keyvalue 的命令键值；提取不到记为 null（无法识别）。
+
+const RECORDING_FILTER_ALL = "all";
+const RECORDING_FILTER_UNKNOWN = "__unknown__";
+
+// 从一帧字节里按配置提取命令键（如 "0x21" / "GPGGA" / "STATUS"），提取不到返回 null。
+function recordingCommandKey(config, bytes) {
+  if (!config || typeof config !== "object") return null;
+  if (!Array.isArray(bytes) || bytes.length === 0) return null;
+  const frame = config.frame || {};
+  const cf = config.commandField || {};
+  if (frame.kind === "ascii") {
+    let text;
+    try { text = new TextDecoder().decode(new Uint8Array(bytes)); }
+    catch (e) { return null; }
+    text = text.replace(/[\r\n]+$/, "");
+    const prefix = typeof frame.prefix === "string" ? frame.prefix : "";
+    if (prefix) {
+      if (!text.startsWith(prefix)) return null;
+      text = text.slice(prefix.length);
+    }
+    if (frame.checksum && frame.checksum.type === "nmea") {
+      const star = text.lastIndexOf("*");
+      if (star !== -1) text = text.slice(0, star);
+    }
+    const delimiter = typeof frame.delimiter === "string" && frame.delimiter ? frame.delimiter : ",";
+    const tokens = text.split(delimiter);
+    if (frame.mode === "keyvalue") {
+      if (!cf.key) return null;
+      const sep = typeof frame.kvSeparator === "string" && frame.kvSeparator ? frame.kvSeparator : "=";
+      for (const tok of tokens) {
+        const at = tok.indexOf(sep);
+        if (at !== -1 && tok.slice(0, at) === cf.key) {
+          const v = tok.slice(at + sep.length);
+          return v === "" ? null : v;
+        }
+      }
+      return null;
+    }
+    const idx = Number.isInteger(cf.token) && cf.token >= 0 ? cf.token : 0;
+    const v = tokens[idx];
+    return v === undefined || v === "" ? null : v;
+  }
+  const offset = cf.offset;
+  const size = cf.size;
+  if (!Number.isInteger(offset) || offset < 0) return null;
+  if (!Number.isInteger(size) || size <= 0) return null;
+  if (bytes.length < offset + size) return null;
+  let val = 0;
+  for (let i = 0; i < size; i++) {
+    const b = bytes[offset + i];
+    if (!Number.isInteger(b) || b < 0 || b > 255) return null;
+    val = val * 256 + b;
+  }
+  return "0x" + val.toString(16).toUpperCase().padStart(Math.max(2, size * 2), "0");
+}
+
+// 给每条录制记录标注命令：返回 [{index, record, command, commandName}]，
+// index 是在原录制里的位置（过滤后仍能对上第几帧），command 提取不到为 null，
+// commandName 取配置里该命令的名字，未定义/无法识别时为空串。
+function annotateRecordings(config, records) {
+  if (!Array.isArray(records)) throw new Error("录制记录不是一个数组，无法按命令过滤");
+  const commands = (config && config.commands) || {};
+  return records.map((record, index) => {
+    const command = recordingCommandKey(config, record && record.bytes);
+    const def = command ? commands[command] : null;
+    return { index, record, command, commandName: def && typeof def.name === "string" ? def.name : "" };
+  });
+}
+
+// 录制里出现过的命令清单（按首次出现顺序）：[{command, commandName, count}]，
+// 无法识别的帧归到 command 为 null 的一项，方便下拉框里也能单独看它们。
+function listRecordingCommands(config, records) {
+  const out = [];
+  const seen = new Map();
+  for (const item of annotateRecordings(config, records)) {
+    const key = item.command === null ? RECORDING_FILTER_UNKNOWN : item.command;
+    if (!seen.has(key)) {
+      const entry = { command: item.command, commandName: item.commandName, count: 0 };
+      seen.set(key, entry);
+      out.push(entry);
+    }
+    seen.get(key).count++;
+  }
+  return out;
+}
+
+// 十六进制命令键归一化：0x21 / 0X21 / 0x0021 视为同一命令；非十六进制原样返回。
+function normalizeRecordingCommand(command) {
+  const s = String(command).trim();
+  const m = /^0[xX]([0-9a-fA-F]+)$/.exec(s);
+  if (!m) return s;
+  return "0x" + parseInt(m[1], 16).toString(16).toUpperCase().padStart(2, "0");
+}
+
+// 按命令过滤录制记录，返回 annotateRecordings 形状的标注条目（保持原顺序、原下标）：
+// - command 为空 / null / undefined / "all" 时返回全部；
+// - command 为 "__unknown__" 时只返回无法识别命令的帧；
+// - 否则只返回命令键相同的帧，十六进制命令不区分大小写与前导零；
+// - 不改动原录制数组，输入不是数组时抛错。
+function filterRecordingsByCommand(config, records, command) {
+  const annotated = annotateRecordings(config, records);
+  if (command === null || command === undefined) return annotated;
+  const wanted = String(command).trim();
+  if (!wanted || wanted === RECORDING_FILTER_ALL) return annotated;
+  if (wanted === RECORDING_FILTER_UNKNOWN) return annotated.filter((item) => item.command === null);
+  const target = normalizeRecordingCommand(wanted);
+  return annotated.filter((item) => item.command !== null && normalizeRecordingCommand(item.command) === target);
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = {
+    RECORDING_FILTER_ALL, RECORDING_FILTER_UNKNOWN,
+    recordingCommandKey, annotateRecordings, listRecordingCommands, filterRecordingsByCommand,
+  };
+}
+
+"use strict";
 // 数值字段趋势小图：选一个数值字段，把最近 N 帧的解析值画成折线，调传感器时不用再开另一个工具。
 // 浏览器（build.py 打包进单文件）与 Node 测试共用同一份代码。
 // 解析值是 parseFrame 算好的缩放后值（field.value），趋势模块只负责收数、留最近 N 个、算成 SVG 折线。
@@ -2580,7 +2709,7 @@ function render(bytes) {
   const log = $("log");
   log.prepend(div);
   while (log.children.length > 200) log.lastChild.remove();
-  if (recording) { recorded.push({ bytes: [...bytes], at: Date.now() }); $("recStatus").textContent = `录制中，已录 ${recorded.length} 帧`; $("btnReplay").disabled = recorded.length === 0; }
+  if (recording) { recorded.push({ bytes: [...bytes], at: Date.now() }); $("recStatus").textContent = `录制中，已录 ${recorded.length} 帧`; $("btnReplay").disabled = recorded.length === 0; renderRecordingList(); }
   // 数值字段趋势：这一帧里有被选中的数值字段就收进趋势序列并重画折线
   const trendSel = $("trendField") && $("trendField").value;
   if (trendSel && r.command) {
@@ -2653,6 +2782,54 @@ $("btnSim").addEventListener("click", () => {
   simTimer = setInterval(() => { const f = buildSimFrame(); if (f) render(f); }, 1000);
 });
 
+// ---------- 录制列表按命令过滤查看 ----------
+function renderRecordingList() {
+  const sel = $("recCmdFilter");
+  if (!sel) return;
+  const prev = sel.value || RECORDING_FILTER_ALL;
+  const cmds = listRecordingCommands(config, recorded);
+  sel.innerHTML = "";
+  const allOpt = document.createElement("option");
+  allOpt.value = RECORDING_FILTER_ALL;
+  allOpt.textContent = `按命令过滤：全部命令（${recorded.length} 帧）`;
+  sel.appendChild(allOpt);
+  for (const c of cmds) {
+    const opt = document.createElement("option");
+    opt.value = c.command === null ? RECORDING_FILTER_UNKNOWN : c.command;
+    opt.textContent = c.command === null
+      ? `无法识别命令（${c.count} 帧）`
+      : `${c.command}${c.commandName ? " " + c.commandName : ""}（${c.count} 帧）`;
+    sel.appendChild(opt);
+  }
+  sel.value = [...sel.options].some(o => o.value === prev) ? prev : RECORDING_FILTER_ALL;
+  const filtered = filterRecordingsByCommand(config, recorded, sel.value);
+  $("recFilterStatus").textContent = recorded.length
+    ? `显示 ${filtered.length} / ${recorded.length} 帧${filtered.length > 200 ? "（列表只渲染最近 200 帧）" : ""}`
+    : "";
+  const list = $("recList");
+  list.innerHTML = "";
+  if (!recorded.length) {
+    list.innerHTML = '<div class="muted">暂无录制记录，开始录制或导入记录文件后，这里会按帧列出，可按命令过滤。</div>';
+    return;
+  }
+  if (!filtered.length) {
+    list.innerHTML = '<div class="muted">没有符合该命令的帧，换一个命令或选“全部命令”。</div>';
+    return;
+  }
+  const ascii = isAsciiConfig(config);
+  for (const item of filtered.slice(-200)) {
+    const div = document.createElement("div");
+    div.className = "frame";
+    const when = item.record.at ? new Date(item.record.at).toLocaleTimeString() : "无时间";
+    const cmdLabel = item.command === null ? "无法识别命令" : item.command + (item.commandName ? " " + item.commandName : "");
+    const raw = ascii ? asciiBytesToText(item.record.bytes) : toHex(item.record.bytes);
+    div.innerHTML = `#${item.index + 1} ${escapeHtml(when)}　${escapeHtml(cmdLabel)}　<span class="raw">${escapeHtml(raw)}</span>`;
+    list.appendChild(div);
+  }
+}
+$("recCmdFilter").addEventListener("change", renderRecordingList);
+renderRecordingList();
+
 // ---------- 录制导出 / 导入 ----------
 function downloadTextFile(filename, text) {
   const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
@@ -2690,6 +2867,7 @@ $("btnImportRec").addEventListener("click", async () => {
     recorded = list;
     $("recStatus").textContent = `已导入 ${file.name}，共 ${recorded.length} 帧，点“回放录制”查看`;
     $("btnReplay").disabled = false;
+    renderRecordingList();
   } catch (e) { $("recStatus").textContent = "导入失败：" + e.message; }
 });
 
@@ -2700,6 +2878,7 @@ $("btnRecord").addEventListener("click", () => {
   if (recording) { recorded = []; $("recStatus").textContent = "录制中，已录 0 帧"; }
   else $("recStatus").textContent = `录制结束，共 ${recorded.length} 帧`;
   $("btnReplay").disabled = recorded.length === 0;
+  renderRecordingList();
 });
 $("btnReplay").addEventListener("click", () => {
   if (replayTimer || recorded.length === 0) return;
@@ -2726,7 +2905,7 @@ $("btnApply").addEventListener("click", () => {
     config = parsed;
     $("cfgStatus").textContent = "配置已应用（校验通过）：" + (config.name || "未命名");
     refreshSendCmds();
-    refreshTrendFields();
+    refreshTrendFields(); renderRecordingList();
     refreshCmdPresets();
   } catch (e) { $("cfgStatus").textContent = "配置 JSON 有误：" + e.message; }
 });
@@ -2735,7 +2914,7 @@ $("btnResetCfg").addEventListener("click", () => {
   $("config").value = JSON.stringify(DEFAULT_CONFIG, null, 2);
   $("cfgStatus").textContent = "已恢复示例配置";
   refreshSendCmds();
-  refreshTrendFields();
+  refreshTrendFields(); renderRecordingList();
   refreshCmdPresets();
 });
 
@@ -2810,7 +2989,7 @@ $("btnCsvImport").addEventListener("click", () => {
     $("cfgStatus").textContent = "配置已应用（CSV 导入，校验通过）：" + (cfg.name || "");
     $("csvStatus").textContent = "导入成功，共 " + Object.keys(cfg.commands).length + " 条命令，已填入第 5 块，可继续修改";
     refreshSendCmds();
-    refreshTrendFields();
+    refreshTrendFields(); renderRecordingList();
     refreshCmdPresets();
   } catch (e) { $("csvStatus").textContent = "导入失败：" + e.message; }
 });
@@ -2827,7 +3006,7 @@ $("btnXlsxImport").addEventListener("click", async () => {
     $("cfgStatus").textContent = "配置已应用（xlsx 导入，校验通过）：" + (cfg.name || "");
     $("csvStatus").textContent = "导入成功，共 " + Object.keys(cfg.commands).length + " 条命令，已填入第 5 块，可继续修改";
     refreshSendCmds();
-    refreshTrendFields();
+    refreshTrendFields(); renderRecordingList();
     refreshCmdPresets();
   } catch (e) { $("csvStatus").textContent = "导入失败：" + e.message; }
 });
@@ -2936,7 +3115,7 @@ function libRender() {
       $("config").value = JSON.stringify(config, null, 2);
       $("cfgStatus").textContent = "已切换到协议库配置：" + item.name;
       refreshSendCmds();
-      refreshTrendFields();
+      refreshTrendFields(); renderRecordingList();
       refreshCmdPresets();
     });
     const btnExp = document.createElement("button");
@@ -3092,7 +3271,7 @@ function loadPreset(p) {
   $("config").value = JSON.stringify(config, null, 2);
   $("cfgStatus").textContent = "已载入示例配置（校验通过）：" + p.name;
   refreshSendCmds();
-  refreshTrendFields();
+  refreshTrendFields(); renderRecordingList();
   refreshCmdPresets();
   fillSendTemplate();
   if (!presetHasDemo(p)) return;
@@ -3159,7 +3338,7 @@ $("trendExportCsv").addEventListener("click", () => {
     downloadTextFile(`trend-${field.name}-${recordingFileStamp()}.csv`, trendToCsv(trendSeries, { unit: field.unit }));
   } catch (e) { $("trendStats").textContent = "导出失败：" + e.message; }
 });
-refreshTrendFields();
+refreshTrendFields(); renderRecordingList();
 
 // ---------- 命令预置与定时发送 ----------
 // 预置存在本机 localStorage；发送走与第 9 块同一条路：优先串口、其次蓝牙、都没连就只拼帧显示。
