@@ -17,8 +17,8 @@ const tmp = "/tmp/protocol-tool-dist-check.js";
 fs.writeFileSync(tmp, m[1]);
 try { execSync(`node --check ${tmp}`, { stdio: "pipe" }); check("内联脚本语法检查通过（无同名声明冲突）", true); }
 catch (e) { check("内联脚本语法检查通过（无同名声明冲突）：" + e.stderr.toString().split("\n")[0], false); }
-check("页面包含 v0.21 全部功能块", ["btnCsvImport", "btnXlsxImport", "xlsxFile", "btnBuild", "btnSendSerial", "btnSendBle", "sendCmd", "presetList", "btnExportHex", "btnExportJson", "recFile", "btnImportRec", "recCmdFilter", "recFilterStatus", "recList", "trendField", "trendWindow", "trendSvg", "trendPath", "trendStats", "btnTrendClear", "trendExportCsv", "presetName", "presetCmd", "presetVals", "presetInterval", "btnPresetSave", "cmdPresetList", "presetFile", "btnPresetImport", "presetImportStatus", "btnLibBackupExport", "libBackupFile", "libBackupMode", "btnLibBackupRestore", "libBackupStatus", "libSearch", "libSearchStatus", "libSort"].every(id => html.includes(id)));
-check("页面标题已是 v0.21", html.includes("<title>协议解析工具 v0.21"));
+check("页面包含 v0.22 全部功能块", ["btnCsvImport", "btnXlsxImport", "xlsxFile", "btnBuild", "btnSendSerial", "btnSendBle", "sendCmd", "presetList", "btnExportHex", "btnExportJson", "recFile", "btnImportRec", "recCmdFilter", "recFilterStatus", "recList", "trendField", "trendField2", "trendWindow", "trendSvg", "trendPath", "trendPath2", "trendDot2", "trendLegend", "trendStats", "btnTrendClear", "trendExportCsv", "presetName", "presetCmd", "presetVals", "presetInterval", "btnPresetSave", "cmdPresetList", "presetFile", "btnPresetImport", "presetImportStatus", "btnLibBackupExport", "libBackupFile", "libBackupMode", "btnLibBackupRestore", "libBackupStatus", "libSearch", "libSearchStatus", "libSort"].every(id => html.includes(id)));
+check("页面标题已是 v0.22", html.includes("<title>协议解析工具 v0.22"));
 check("页面包含协议库按名称搜索函数", html.includes("filterLibraryByName"));
 check("页面包含协议库排序函数", html.includes("sortLibrary"));
 check("页面包含协议库条目改名函数与按钮", html.includes("renameLibraryEntry") && html.includes("改名"));
@@ -29,6 +29,7 @@ check("页面包含示例库导出/导入函数", html.includes("serializePreset
 check("页面包含记录导出/导入函数", html.includes("exportHex") && html.includes("parseRecording") && html.includes("exportJson"));
 check("页面包含录制按命令过滤函数与下拉", html.includes("filterRecordingsByCommand") && html.includes("listRecordingCommands") && html.includes("renderRecordingList") && html.includes("按命令过滤"));
 check("页面包含趋势函数与 CSV 导出函数", html.includes("listNumericFields") && html.includes("trendSvgPath") && html.includes("pushTrend") && html.includes("trendToCsv"));
+check("页面包含趋势双字段对比函数与文案", html.includes("resolveCompareField") && html.includes("trendComparePaths") && html.includes("trendScaleNote") && html.includes("不对比（只看一条线）"));
 check("页面包含命令预置函数", html.includes("validatePreset") && html.includes("createScheduler") && html.includes("buildPresetFrame") && html.includes("renderCmdPresets"));
 check("页面包含 ASCII 行协议函数", html.includes("parseAsciiLine") && html.includes("encodeAsciiLine") && html.includes("isAsciiConfig") && html.includes("createAsciiSplitter") && html.includes("nmeaChecksum"));
 check("页面内置四个预置配置（Modbus / BLE / GPGGA / key=value）", html.includes("modbus-rtu") && html.includes("ble-sensor") && html.includes("gpgga") && html.includes("kv-sensor") && html.includes("Modbus RTU") && html.includes("GPGGA"));

@@ -68,24 +68,61 @@ function trendToCsv(series, opts = {}) {
 // 只有一个点时画不出线，返回空 path 但保留该点坐标，网页可以在那画个圆点；
 // 全相等（一条水平线）时 y 取画布中间，避免除以零。
 function trendSvgPath(series, width, height, pad) {
+  return trendSvgPathWithScale(series, width, height, pad, trendStats(series));
+}
+
+function trendSvgPathWithScale(series, width, height, pad, scale) {
   const w = width || 600;
   const h = height || 120;
   const p = pad === undefined ? 8 : pad;
   const pts = (series && series.points) || [];
   if (!pts.length) return { path: "", points: [] };
-  const stats = trendStats(series);
-  const span = stats.max - stats.min;
+  const span = scale.max - scale.min;
   const px = i => (pts.length === 1 ? w / 2 : p + (i * (w - 2 * p)) / (pts.length - 1));
-  const py = v => (span === 0 ? h / 2 : h - p - ((v - stats.min) * (h - 2 * p)) / span);
+  const py = v => (span === 0 ? h / 2 : h - p - ((v - scale.min) * (h - 2 * p)) / span);
   const points = pts.map((v, i) => [Math.round(px(i) * 100) / 100, Math.round(py(v) * 100) / 100]);
   if (points.length < 2) return { path: "", points };
   const path = points.map(([x, y], i) => (i === 0 ? `M ${x} ${y}` : `L ${x} ${y}`)).join(" ");
   return { path, points };
 }
 
+function resolveCompareField(primaryKey, compareKey) {
+  return typeof compareKey === "string" && compareKey.length > 0 && compareKey !== primaryKey ? compareKey : "";
+}
+
+function trendComparePaths(primarySeries, compareSeries, width, height, pad, sharedScale) {
+  const primaryStats = trendStats(primarySeries);
+  const compareStats = compareSeries == null ? null : trendStats(compareSeries);
+  const populatedStats = [primaryStats, compareStats].filter(stats => stats && stats.count);
+  const combinedScale = {
+    min: Math.min(...populatedStats.map(stats => stats.min)),
+    max: Math.max(...populatedStats.map(stats => stats.max)),
+  };
+  return {
+    primary: {
+      ...trendSvgPathWithScale(primarySeries, width, height, pad, sharedScale ? combinedScale : primaryStats),
+      stats: primaryStats,
+    },
+    compare: compareStats === null ? null : {
+      ...trendSvgPathWithScale(compareSeries, width, height, pad, sharedScale ? combinedScale : compareStats),
+      stats: compareStats,
+    },
+  };
+}
+
+function trendScaleNote(primaryField, compareField) {
+  if (!compareField) return "";
+  const primaryUnit = (primaryField && primaryField.unit) || "";
+  const compareUnit = compareField.unit || "";
+  return primaryUnit === compareUnit
+    ? `两条线共用同一刻度，单位：${primaryUnit || "无单位"}。`
+    : `两条线各自按自身最小–最大缩放，单位：${primaryUnit || "无单位"} / ${compareUnit || "无单位"}；只看变化是否同步，不直接比高低。`;
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     NUMERIC_TYPES, DEFAULT_WINDOW,
     listNumericFields, createTrend, pushTrend, resetTrend, trendStats, trendToCsv, trendSvgPath,
+    resolveCompareField, trendComparePaths, trendScaleNote,
   };
 }
