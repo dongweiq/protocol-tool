@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>协议解析工具 v0.22 团队版</title>
+<title>协议解析工具 v0.23 团队版</title>
 <style>
   body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; margin: 0; background: #f5f6f8; color: #222; }
   header { background: #1f2733; color: #fff; padding: 12px 16px; font-size: 17px; font-weight: 600; }
@@ -29,7 +29,7 @@
 </style>
 </head>
 <body>
-<header>协议解析工具 <small>v0.22 团队版 · 配置驱动 · 数据只在本机处理</small></header>
+<header>协议解析工具 <small>v0.23 团队版 · 配置驱动 · 数据只在本机处理</small></header>
 <main>
   <section>
     <h3>1. 连接设备（可选，先用模拟或粘贴也能跑通全流程）</h3>
@@ -111,6 +111,14 @@
       <span id="libSearchStatus" class="hint"></span>
     </div>
     <div id="libList" style="margin-top:8px;"></div>
+    <div class="row" style="margin-top:8px;">
+      <select id="diffA" style="flex:1;min-width:180px;"></select>
+      <span>→</span>
+      <select id="diffB" style="flex:1;min-width:180px;"></select>
+      <button id="btnDiff" class="primary">对比两份配置</button>
+    </div>
+    <div id="diffResult" style="white-space:pre-wrap;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;margin-top:6px;"></div>
+    <div class="muted">选协议库里两份配置对比，列出命令与字段的增删改（字段按名称匹配，十六进制命令键不区分大小写与前导零）；对比只看不改，不会动协议库和当前配置。</div>
     <div class="row" style="margin-top:8px;">
       <button id="btnLibBackupExport">导出整库备份</button>
       <input type="file" id="libBackupFile" accept=".json,application/json" style="flex:1;min-width:200px;">
@@ -634,7 +642,7 @@ if (typeof module !== "undefined" && module.exports) {
 // 这是团队版的核心：一处修改定义，三端代码和文档一起重新生成，永远一致。
 
 const CG_TYPE_SIZE = { uint8: 1, int8: 1, uint16: 2, int16: 2, uint32: 4, int32: 4, float32: 4, enum: 1, bits: 1 };
-const TOOL_VERSION = "v0.22";
+const TOOL_VERSION = "v0.23";
 
 function canonicalStringify(value) {
   if (Array.isArray(value)) return JSON.stringify(value.map(canonicalizeValue));
@@ -2466,6 +2474,208 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = { duplicateLibraryEntry };
 }
 
+"use strict";
+// 协议配置差异比较（v0.23）：以旧配置 a、新配置 b 为基准，纯函数且不改动入参。
+
+function isPlainObject(value) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function assertConfig(value, label) {
+  if (!isPlainObject(value)) throw new Error(`${label}不是一个普通对象`);
+}
+
+function equalValue(before, after) {
+  if (before === after) return true;
+  if (typeof before !== typeof after || before === null || after === null) return false;
+  if (Array.isArray(before) || Array.isArray(after)) {
+    if (!Array.isArray(before) || !Array.isArray(after) || before.length !== after.length) return false;
+    return before.every((item, index) => equalValue(item, after[index]));
+  }
+  if (typeof before === "object") {
+    const beforeKeys = Object.keys(before).sort();
+    const afterKeys = Object.keys(after).sort();
+    return beforeKeys.length === afterKeys.length && beforeKeys.every((key, index) => key === afterKeys[index] && equalValue(before[key], after[key]));
+  }
+  return false;
+}
+
+function leafChanges(from, to, path, out) {
+  const fromObj = isPlainObject(from);
+  const toObj = isPlainObject(to);
+  if (fromObj && toObj) {
+    const keys = Array.from(new Set(Object.keys(from).concat(Object.keys(to)))).sort();
+    if (!keys.length && !equalValue(from, to)) out.push({ path, from, to });
+    keys.forEach(key => leafChanges(from[key], to[key], path ? `${path}.${key}` : key, out));
+    return;
+  }
+  if (fromObj && to === undefined) {
+    const keys = Object.keys(from).sort();
+    if (!keys.length) out.push({ path, from, to });
+    keys.forEach(key => leafChanges(from[key], undefined, path ? `${path}.${key}` : key, out));
+    return;
+  }
+  if (toObj && from === undefined) {
+    const keys = Object.keys(to).sort();
+    if (!keys.length) out.push({ path, from, to });
+    keys.forEach(key => leafChanges(undefined, to[key], path ? `${path}.${key}` : key, out));
+    return;
+  }
+  if (!equalValue(from, to)) out.push({ path, from, to });
+}
+
+function objectChanges(from, to) {
+  const out = [];
+  const before = isPlainObject(from) ? from : {};
+  const after = isPlainObject(to) ? to : {};
+  const keys = Array.from(new Set(Object.keys(before).concat(Object.keys(after)))).sort();
+  keys.forEach(key => leafChanges(before[key], after[key], key, out));
+  return out;
+}
+
+function normalizeCommandKey(key) {
+  const text = String(key);
+  const match = /^0[xX]([0-9a-fA-F]+)$/.exec(text);
+  return match ? `0x${match[1].replace(/^0+/, "").toUpperCase() || "0"}` : text;
+}
+
+function commandMap(commands) {
+  const map = new Map();
+  Object.keys(isPlainObject(commands) ? commands : {}).forEach(rawKey => {
+    map.set(normalizeCommandKey(rawKey), { rawKey, value: commands[rawKey] || {} });
+  });
+  return map;
+}
+
+function fieldMap(fields) {
+  const map = new Map();
+  (Array.isArray(fields) ? fields : []).forEach(field => {
+    if (field && typeof field === "object" && typeof field.name === "string") map.set(field.name, field);
+  });
+  return map;
+}
+
+function diffConfigs(a, b) {
+  assertConfig(a, "旧配置");
+  assertConfig(b, "新配置");
+  const metaChanges = [];
+  ["name", "version"].forEach(prop => {
+    if (!equalValue(a[prop], b[prop])) metaChanges.push({ prop, from: a[prop], to: b[prop] });
+  });
+  const frameChanges = objectChanges(a.frame, b.frame);
+  const commandFieldChanges = objectChanges(a.commandField, b.commandField);
+  const oldCommands = commandMap(a.commands);
+  const newCommands = commandMap(b.commands);
+  const addedCommands = [];
+  const removedCommands = [];
+  const changedCommands = [];
+  newCommands.forEach((entry, key) => {
+    if (!oldCommands.has(key)) {
+      const fields = Array.isArray(entry.value.fields) ? entry.value.fields : [];
+      addedCommands.push({ key: entry.rawKey, name: typeof entry.value.name === "string" ? entry.value.name : "", fieldCount: fields.length });
+    }
+  });
+  oldCommands.forEach((entry, key) => {
+    if (!newCommands.has(key)) {
+      const fields = Array.isArray(entry.value.fields) ? entry.value.fields : [];
+      removedCommands.push({ key: entry.rawKey, name: typeof entry.value.name === "string" ? entry.value.name : "", fieldCount: fields.length });
+    }
+  });
+  newCommands.forEach((newEntry, key) => {
+    const oldEntry = oldCommands.get(key);
+    if (!oldEntry) return;
+    const oldFields = Array.isArray(oldEntry.value.fields) ? oldEntry.value.fields : [];
+    const newFields = Array.isArray(newEntry.value.fields) ? newEntry.value.fields : [];
+    const oldFieldMap = fieldMap(oldFields);
+    const newFieldMap = fieldMap(newFields);
+    const addedFields = newFields.filter(field => field && typeof field.name === "string" && !oldFieldMap.has(field.name)).map(field => field.name);
+    const removedFields = oldFields.filter(field => field && typeof field.name === "string" && !newFieldMap.has(field.name)).map(field => field.name);
+    const changedFields = [];
+    newFields.forEach(field => {
+      if (!field || typeof field.name !== "string" || !oldFieldMap.has(field.name)) return;
+      const before = oldFieldMap.get(field.name);
+      const props = Array.from(new Set(Object.keys(before).concat(Object.keys(field))))
+        .filter(prop => prop !== "name").sort();
+      const changes = props.filter(prop => !equalValue(before[prop], field[prop]))
+        .map(prop => ({ prop, from: before[prop], to: field[prop] }));
+      if (changes.length) changedFields.push({ name: field.name, changes });
+    });
+    const commonOld = oldFields.filter(field => field && typeof field.name === "string" && newFieldMap.has(field.name)).map(field => field.name);
+    const commonNew = newFields.filter(field => field && typeof field.name === "string" && oldFieldMap.has(field.name)).map(field => field.name);
+    const reordered = commonOld.some((name, index) => name !== commonNew[index]);
+    const nameFrom = typeof oldEntry.value.name === "string" ? oldEntry.value.name : "";
+    const nameTo = typeof newEntry.value.name === "string" ? newEntry.value.name : "";
+    if (nameFrom !== nameTo || addedFields.length || removedFields.length || changedFields.length || reordered) {
+      changedCommands.push({ key: newEntry.rawKey, nameFrom, nameTo, addedFields, removedFields, changedFields, reordered });
+    }
+  });
+  const summary = {
+    addedCommands: addedCommands.length,
+    removedCommands: removedCommands.length,
+    changedCommands: changedCommands.length,
+    addedFields: changedCommands.reduce((count, command) => count + command.addedFields.length, 0),
+    removedFields: changedCommands.reduce((count, command) => count + command.removedFields.length, 0),
+    changedFields: changedCommands.reduce((count, command) => count + command.changedFields.length, 0),
+  };
+  const identical = !metaChanges.length && !frameChanges.length && !commandFieldChanges.length &&
+    !addedCommands.length && !removedCommands.length && !changedCommands.length;
+  return { identical, metaChanges, frameChanges, commandFieldChanges, addedCommands, removedCommands, changedCommands, summary };
+}
+
+function formatDiffValue(value) {
+  if (value === undefined) return "（无）";
+  if (value === null) return "null";
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  return JSON.stringify(value);
+}
+
+function formatConfigDiff(diff, nameA, nameB) {
+  const labelA = nameA || "未命名配置";
+  const labelB = nameB || "未命名配置";
+  const lines = [`对比：「${labelA}」→「${labelB}」`];
+  if (diff.identical) return lines.concat("两份配置完全一致，没有差异。").join("\n");
+  if (diff.metaChanges.length) {
+    lines.push("基本信息：");
+    diff.metaChanges.forEach(change => lines.push(`  ${change.prop === "name" ? "名称" : "版本"}：${formatDiffValue(change.from)} → ${formatDiffValue(change.to)}`));
+  }
+  if (diff.frameChanges.length) {
+    lines.push("帧结构 frame：");
+    diff.frameChanges.forEach(change => lines.push(`  ${change.path}：${formatDiffValue(change.from)} → ${formatDiffValue(change.to)}`));
+  }
+  if (diff.commandFieldChanges.length) {
+    lines.push("命令字段 commandField：");
+    diff.commandFieldChanges.forEach(change => lines.push(`  ${change.path}：${formatDiffValue(change.from)} → ${formatDiffValue(change.to)}`));
+  }
+  if (diff.addedCommands.length) {
+    lines.push(`新增命令（${diff.addedCommands.length} 条）：`);
+    diff.addedCommands.forEach(command => lines.push(`  + ${command.key}${command.name ? ` ${command.name}` : ""}（${command.fieldCount} 个字段）`));
+  }
+  if (diff.removedCommands.length) {
+    lines.push(`删除命令（${diff.removedCommands.length} 条）：`);
+    diff.removedCommands.forEach(command => lines.push(`  - ${command.key}${command.name ? ` ${command.name}` : ""}（${command.fieldCount} 个字段）`));
+  }
+  if (diff.changedCommands.length) {
+    lines.push(`改动命令（${diff.changedCommands.length} 条）：`);
+    diff.changedCommands.forEach(command => {
+      lines.push(`  ${command.key} ${command.nameFrom === command.nameTo ? command.nameTo : `${command.nameFrom} → ${command.nameTo}`}`.trimEnd());
+      command.addedFields.forEach(name => lines.push(`    + 字段 ${name}`));
+      command.removedFields.forEach(name => lines.push(`    - 字段 ${name}`));
+      command.changedFields.forEach(field => field.changes.forEach(change => lines.push(`    字段 ${field.name}：${change.prop} ${formatDiffValue(change.from)} → ${formatDiffValue(change.to)}`)));
+      if (command.reordered) lines.push("    字段顺序有变化（共有字段的相对顺序不同）");
+    });
+  }
+  const summary = diff.summary;
+  lines.push(`汇总：新增命令 ${summary.addedCommands} 条、删除命令 ${summary.removedCommands} 条、改动命令 ${summary.changedCommands} 条；新增字段 ${summary.addedFields} 个、删除字段 ${summary.removedFields} 个、改动字段 ${summary.changedFields} 个。`);
+  return lines.join("\n");
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = { diffConfigs, formatConfigDiff, formatDiffValue };
+}
+
 const PRESET_CONFIGS = {
   "modbus-rtu": {
     "commandField": {
@@ -3138,6 +3348,7 @@ function libLoad() { try { return JSON.parse(localStorage.getItem(LIB_KEY) || "[
 function libSaveAll(list) { localStorage.setItem(LIB_KEY, JSON.stringify(list)); }
 function libRender() {
   const all = libLoad();
+  renderDiffOptions(all);
   const box = $("libList");
   if (!all.length) { box.innerHTML = '<span class="muted">协议库还是空的。把配置调好后，起个名字存进来，团队里其他人打开就能切换使用。</span>'; $("libSearchStatus").textContent = ""; return; }
   const kw = $("libSearch").value;
@@ -3208,6 +3419,34 @@ function libRender() {
     box.appendChild(row);
   });
 }
+function renderDiffOptions(all) {
+  const selects = [$("diffA"), $("diffB")];
+  const previous = selects.map(select => select.value);
+  selects.forEach((select, index) => {
+    select.innerHTML = "";
+    if (all.length < 2) {
+      const option = document.createElement("option");
+      option.disabled = true;
+      option.textContent = "协议库里至少要有两份配置才能对比";
+      select.appendChild(option);
+      select.disabled = true;
+      return;
+    }
+    all.forEach((item, itemIndex) => {
+      const option = document.createElement("option");
+      option.value = String(itemIndex);
+      option.textContent = item.name || "未命名配置";
+      select.appendChild(option);
+    });
+    select.disabled = false;
+    if (previous[index] !== "" && Number(previous[index]) >= 0 && Number(previous[index]) < all.length) {
+      select.value = previous[index];
+    } else {
+      select.value = String(index);
+    }
+  });
+  $("btnDiff").disabled = all.length < 2;
+}
 $("btnLibSave").addEventListener("click", () => {
   let cfg;
   try { cfg = JSON.parse($("config").value); } catch (e) { alert("当前配置 JSON 有误，无法存入"); return; }
@@ -3223,6 +3462,16 @@ libRender();
 $("libSearch").addEventListener("input", libRender);
 // 切换排序时把选择存到本机，下次打开沿用；存失败也不影响本次渲染。
 $("libSort").addEventListener("change", () => { saveSortPref(localStorage, $("libSort").value); libRender(); });
+$("btnDiff").addEventListener("click", () => {
+  const all = libLoad();
+  const indexA = Number($("diffA").value);
+  const indexB = Number($("diffB").value);
+  if (!all[indexA] || !all[indexB]) { $("diffResult").textContent = "取不到所选配置，请刷新协议库后重试。"; return; }
+  if (indexA === indexB) { $("diffResult").textContent = "选了同一份配置，换一份再对比。"; return; }
+  try {
+    $("diffResult").textContent = formatConfigDiff(diffConfigs(all[indexA].config, all[indexB].config), all[indexA].name, all[indexB].name);
+  } catch (e) { $("diffResult").textContent = "对比失败：" + e.message; }
+});
 
 // ---------- 协议库整库备份（v0.13） ----------
 $("btnLibBackupExport").addEventListener("click", () => {
