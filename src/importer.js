@@ -1,7 +1,7 @@
 "use strict";
 // 协议文档导入（CSV 版）：把团队现成的字段表粘进来，一键生成协议配置草稿。
 // 支持的列（中英文表头都认，顺序任意，多余列忽略）：
-// 命令 | 命令名称 | 字段 | 类型 | 大小端 | 倍率 | 偏移 | 单位 | 枚举 | 位定义 | 字节数
+// 命令 | 命令名称 | 字段 | 类型 | 大小端 | 倍率 | 偏移 | 单位 | 枚举 | 位定义 | 字节数 | min（最小值/下限） | max（最大值/上限）
 // 枚举/位定义写法：0=关;1=开（分隔符 ; 或 |，等号也可用 :）
 // Excel 里另存为 CSV（UTF-8）后把内容粘进工具即可。
 
@@ -28,6 +28,7 @@ const COL_ALIAS = {
   offset: ["offset", "偏移", "偏移量"], unit: ["unit", "单位"],
   choices: ["choices", "枚举", "枚举值"], bits: ["bits", "位定义", "状态位"],
   size: ["size", "字节数", "长度"],
+  min: ["min", "最小值", "下限"], max: ["max", "最大值", "上限"],
 };
 const TYPE_ALIAS = {
   u8: "uint8", uint8: "uint8", "unsigned char": "uint8", i8: "int8", int8: "int8", char: "int8",
@@ -78,6 +79,14 @@ function rowsToConfig(rows, options = {}) {
     const type = TYPE_ALIAS[rawType];
     if (!type) throw new Error(`不认识的类型写法：${get(cells, "type")}（字段 ${get(cells, "field")}）`);
     const field = { name: get(cells, "field").trim(), type };
+    for (const bound of ["min", "max"]) {
+      const cell = get(cells, bound).trim();
+      if (cell !== "") {
+        const value = Number(cell);
+        if (!Number.isFinite(value)) throw new Error(`字段 ${field.name} 的 ${bound} 必须是有限数字`);
+        field[bound] = value;
+      }
+    }
     const endian = get(cells, "endian").trim().toLowerCase();
     if (type === "uint16" || type === "int16" || type === "uint32" || type === "int32" || type === "float32") {
       field.endian = (endian.includes("big") || endian.includes("大")) ? "big" : "little";

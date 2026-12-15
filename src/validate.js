@@ -54,6 +54,14 @@ function validateConfig(config) {
       if (!f.name) errors.push(`命令 ${key} 里有字段没写名字`);
       else if (seen.has(f.name)) errors.push(`命令 ${key} 里字段名重复：${f.name}`);
       seen.add(f.name);
+      if ("min" in f || "max" in f) {
+        for (const bound of ["min", "max"]) {
+          if (bound in f && !Number.isFinite(f[bound])) errors.push(`字段 ${f.name} 的 ${bound} 必须是有限数字`);
+        }
+        if (Number.isFinite(f.min) && Number.isFinite(f.max) && f.min > f.max) errors.push(`字段 ${f.name} 的 min 不能大于 max`);
+        const numeric = isAscii ? f.type === "number" : ["uint8", "int8", "uint16", "int16", "uint32", "int32", "float32"].includes(f.type);
+        if (!numeric) errors.push(`字段 ${f.name} 的值域只对数值字段生效`);
+      }
       if (isAscii) {
         if (!ASCII_CFG_TYPES.includes(f.type)) errors.push(`字段 ${f.name} 类型不支持：${f.type}（ASCII 行协议只支持 ${ASCII_CFG_TYPES.join("/")}）`);
         if (f.type === "enum" && (!f.choices || Object.keys(f.choices).length === 0)) errors.push(`字段 ${f.name} 是 enum 类型，必须给 choices 枚举对照`);

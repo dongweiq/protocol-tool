@@ -8,6 +8,7 @@
 
 const ASCII_FIELD_TYPES = ["number", "string", "enum"];
 const ASCII_MODES = ["delimited", "keyvalue"];
+const asciiEvaluateRange = typeof evaluateFieldRange === "function" ? evaluateFieldRange : require("./field-range.js").evaluateFieldRange;
 
 function isAsciiConfig(config) {
   return !!(config && config.frame && config.frame.kind === "ascii");
@@ -132,6 +133,12 @@ function parseAsciiLine(config, line) {
       if (!Number.isFinite(num)) { out.errors.push(`字段 ${f.name} 不是数字：${token}`); break; }
       item.raw = num;
       item.value = num * (f.scale ?? 1) + (f.offset ?? 0);
+      const result = asciiEvaluateRange(f, item.value);
+      if (result) {
+        item.outOfRange = result.outOfRange;
+        item.range = { min: result.min, max: result.max };
+        if (result.outOfRange) item.rangeWarning = result.warning;
+      }
     } else if (f.type === "enum") {
       item.value = (f.choices || {})[token] ?? token;
     } else {

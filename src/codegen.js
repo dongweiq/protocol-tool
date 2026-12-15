@@ -3,7 +3,9 @@
 // 这是团队版的核心：一处修改定义，三端代码和文档一起重新生成，永远一致。
 
 const CG_TYPE_SIZE = { uint8: 1, int8: 1, uint16: 2, int16: 2, uint32: 4, int32: 4, float32: 4, enum: 1, bits: 1 };
-const TOOL_VERSION = "v0.23";
+const TOOL_VERSION = "v0.24";
+const cgFormatRange = typeof formatFieldRange === "function" ? formatFieldRange : require("./field-range.js").formatFieldRange;
+const cgEvaluateRange = typeof evaluateFieldRange === "function" ? evaluateFieldRange : require("./field-range.js").evaluateFieldRange;
 
 function canonicalStringify(value) {
   if (Array.isArray(value)) return JSON.stringify(value.map(canonicalizeValue));
@@ -95,13 +97,13 @@ function generateMarkdown(config) {
   for (const [key, cmd] of Object.entries(config.commands)) {
     lines.push(`## 命令 ${key}：${cmd.name}`);
     lines.push("");
-    lines.push("| 字段 | 偏移 | 长度(字节) | 类型 | 大小端 | 倍率 | 单位 | 说明 |");
-    lines.push("| --- | --- | --- | --- | --- | --- | --- | --- |");
+    lines.push("| 字段 | 偏移 | 长度(字节) | 类型 | 大小端 | 倍率 | 单位 | 值域 | 说明 |");
+    lines.push("| --- | --- | --- | --- | --- | --- | --- | --- | --- |");
     for (const f of layout(config, cmd)) {
       let note = "";
       if (f.type === "enum") note = Object.entries(f.choices || {}).map(([v, l]) => `${v}=${l}`).join("，");
       if (f.type === "bits") note = Object.entries(f.bits || {}).map(([v, l]) => `bit${v}=${l}`).join("，");
-      lines.push(`| ${f.name} | ${f.byteOffset} | ${f.size} | ${f.type} | ${f.endian || "-"} | ${f.scale ?? 1} | ${f.unit || "-"} | ${note} |`);
+      lines.push(`| ${f.name} | ${f.byteOffset} | ${f.size} | ${f.type} | ${f.endian || "-"} | ${f.scale ?? 1} | ${f.unit || "-"} | ${cgFormatRange(f) || "-"} | ${note} |`);
     }
     lines.push("");
   }
@@ -137,15 +139,15 @@ function generateMarkdownAscii(config) {
   for (const [key, cmd] of Object.entries(config.commands || {})) {
     lines.push(`## 命令 ${key}：${cmd.name}`);
     lines.push("");
-    if (mode === "keyvalue") lines.push("| 字段 | 键 | 类型 | 倍率 | 单位 | 说明 |");
-    else lines.push("| 字段 | token 位置 | 类型 | 倍率 | 单位 | 说明 |");
-    lines.push("| --- | --- | --- | --- | --- | --- |");
+    if (mode === "keyvalue") lines.push("| 字段 | 键 | 类型 | 倍率 | 单位 | 值域 | 说明 |");
+    else lines.push("| 字段 | token 位置 | 类型 | 倍率 | 单位 | 值域 | 说明 |");
+    lines.push("| --- | --- | --- | --- | --- | --- | --- |");
     const base = mode === "keyvalue" ? 0 : (cf.token || 0) + 1;
     (cmd.fields || []).forEach((f, i) => {
       let note = "";
       if (f.type === "enum") note = Object.entries(f.choices || {}).map(([v, l]) => `${v}=${l}`).join("，");
       const pos = mode === "keyvalue" ? (f.key || f.name) : String(base + i);
-      lines.push(`| ${f.name} | ${pos} | ${f.type} | ${f.scale ?? 1} | ${f.unit || "-"} | ${note} |`);
+      lines.push(`| ${f.name} | ${pos} | ${f.type} | ${f.scale ?? 1} | ${f.unit || "-"} | ${cgFormatRange(f) || "-"} | ${note} |`);
     });
     lines.push("");
   }
@@ -154,6 +156,7 @@ function generateMarkdownAscii(config) {
 
 // JS / Python 生成：内嵌配置 + 通用运行时（生成物可直接独立运行）
 const JS_RUNTIME = `
+${cgEvaluateRange.toString()}
 function crc16Modbus(bytes){let crc=0xFFFF;for(const b of bytes){crc^=b;for(let i=0;i<8;i++){crc=(crc&1)?((crc>>1)^0xA001):(crc>>1);}}return crc;}
 const TSZ={uint8:1,int8:1,uint16:2,int16:2,uint32:4,int32:4,float32:4,enum:1,bits:1};
 function parseFrame(bytes){
@@ -176,10 +179,15 @@ function parseFrame(bytes){
     const size=f.type==="bytes"?f.size:TSZ[f.type];const sl=bytes.slice(off,off+size);
     let v=0;const ord=f.endian==="big"?sl:[...sl].reverse();for(const b of ord)v=v*256+b;
     const bits=size*8;if(f.type.startsWith("int")&&v>=2**(bits-1))v-=2**bits;
+    if(f.type==="float32")v=new DataView(new Uint8Array(sl).buffer).getFloat32(0,f.endian!=="big");
     const item={name:f.name,raw:v};
     if(f.type==="bits")item.value=Object.entries(f.bits||{}).filter(([bit])=>v&(1<<Number(bit))).map(([,l])=>l);
     else if(f.type==="enum")item.value=(f.choices||{})[String(v)]??v;
-    else item.value=v*(f.scale??1)+(f.offset??0);
+    else {
+      item.value=v*(f.scale??1)+(f.offset??0);
+      const range=f.type==="bytes"?null:evaluateFieldRange(f,item.value);
+      if(range){item.outOfRange=range.outOfRange;if(range.outOfRange)item.rangeWarning=range.warning;}
+    }
     if(f.unit)item.unit=f.unit;
     out.fields.push(item);off+=size;
   }
@@ -193,6 +201,32 @@ function generateJS(config) {
 }
 
 const PY_RUNTIME = `
+def _finite_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+def _range_number(value):
+    return str(int(value)) if value == int(value) else str(value)
+
+def _apply_field_range(field, item):
+    minimum = field.get("min")
+    maximum = field.get("max")
+    minimum = minimum if _finite_number(minimum) else None
+    maximum = maximum if _finite_number(maximum) else None
+    value = item["value"]
+    if (minimum is None and maximum is None) or not _finite_number(value):
+        return
+    outside = (minimum is not None and value < minimum) or (maximum is not None and value > maximum)
+    item["out_of_range"] = outside
+    if outside:
+        unit = " " + str(field["unit"]) if field.get("unit") else ""
+        if minimum is not None and maximum is not None:
+            warning = "超出范围：应为 " + _range_number(minimum) + "–" + _range_number(maximum) + unit
+        elif minimum is not None:
+            warning = "低于下限 " + _range_number(minimum) + unit
+        else:
+            warning = "高于上限 " + _range_number(maximum) + unit
+        item["range_warning"] = warning
+
 def _crc16_modbus(data):
     crc = 0xFFFF
     for b in data:
@@ -230,6 +264,8 @@ def parse_frame(data):
     for f in cmd["fields"]:
         size = f["size"] if f["type"] == "bytes" else _TSZ[f["type"]]
         raw = int.from_bytes(data[off:off+size], "big" if f.get("endian") == "big" else "little", signed=f["type"].startswith("int"))
+        if f["type"] == "float32":
+            raw = struct.unpack(">f" if f.get("endian") == "big" else "<f", bytes(data[off:off+size]))[0]
         item = {"name": f["name"], "raw": raw}
         if f["type"] == "bits":
             item["value"] = [label for bit, label in (f.get("bits") or {}).items() if raw & (1 << int(bit))]
@@ -237,6 +273,7 @@ def parse_frame(data):
             item["value"] = (f.get("choices") or {}).get(str(raw), raw)
         else:
             item["value"] = raw * f.get("scale", 1) + f.get("offset", 0)
+            if f["type"] != "bytes": _apply_field_range(f, item)
         if f.get("unit"): item["unit"] = f["unit"]
         out["fields"].append(item); off += size
     out["ok"] = len(out["errors"]) == 0
@@ -245,7 +282,7 @@ def parse_frame(data):
 
 function generatePython(config) {
   assertNotAscii(config, "Python");
-  return `${generatedHeader(config, "#")}\n\nimport json\nCONFIG = json.loads(r'''${JSON.stringify(config, null, 2)}''')\n${PY_RUNTIME}\n`;
+  return `${generatedHeader(config, "#")}\n\nimport json\nimport math\nimport struct\nCONFIG = json.loads(r'''${JSON.stringify(config, null, 2)}''')\n${PY_RUNTIME}\n`;
 }
 
 function generateC(config) {
@@ -299,7 +336,8 @@ function generateC(config) {
     lines.push(`    case ${key}: { /* ${cmd.name} */`);
     layout(config, cmd).forEach((f, idx) => {
       const scale = f.scale ?? 1, offv = f.offset ?? 0;
-      lines.push(`      r.values[${idx}] = read_field(data, ${f.byteOffset}, ${f.size}, ${f.endian === "big" ? 1 : 0}, ${f.type.startsWith("int") ? 1 : 0}) * ${scale} + ${offv}; /* ${f.name}${f.unit ? " " + f.unit : ""} */`);
+      const range = cgFormatRange(f);
+      lines.push(`      r.values[${idx}] = read_field(data, ${f.byteOffset}, ${f.size}, ${f.endian === "big" ? 1 : 0}, ${f.type.startsWith("int") ? 1 : 0}) * ${scale} + ${offv}; /* ${f.name}${f.unit ? " " + f.unit : ""}${range ? "，值域 " + range : ""} */`);
     });
     lines.push(`      r.value_count = ${cmd.fields.length};`);
     lines.push("      break; }");

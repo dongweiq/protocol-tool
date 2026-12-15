@@ -13,6 +13,7 @@ Every hardware vendor defines its own serial and Bluetooth protocol: different f
 The idea of this tool is: **don't standardize the protocol contents, standardize the way a protocol is described.** A protocol is defined once, in a single config file, and everything else is generated from it:
 
 - Live parsing: raw frames are split into named fields with units, and checksum failures or bad headers are flagged on the spot
+- Field range warnings: numeric fields accept min/max for physical values after scale/offset (inclusive bounds); out-of-range rows turn red without making the frame invalid or blocking frame building/sending, with matching CSV/xlsx import and code/document generation support
 - One config, many outputs: the same config generates **JS / Python / C parser code** and a **Markdown protocol document** — regenerate after a protocol change and all three stay in sync (verified by automated three-way consistency tests)
 - Protocol library: save a tuned config with a name and version note, and teammates can switch to the same protocol with one click; duplicate an entry to create a variant to edit; the whole library can be exported as one backup JSON file and restored on another computer (merge or replace, validated entry by entry, a broken file is rejected as a whole); compare two configs for command and field additions, removals, and changes
 - Record / replay: the whole bring-up session is recorded and can be replayed later to reproduce a problem; the recording list can be filtered by command to view only one command's frames (filtering only affects viewing — replay and export still cover all frames)
@@ -83,6 +84,9 @@ node tests/library-rename.test.js
 # v0.23 feature tests (config diff)
 node tests/config-diff.test.js
 
+# v0.24 feature tests (field range warnings)
+node tests/field-range.test.js
+
 # v0.22 feature tests (two-field trend comparison)
 node tests/trend-compare.test.js
 
@@ -119,6 +123,7 @@ python3 build.py   # output: dist/protocol-tool.html
 
 ## Directory structure
 
+- `src/field-range.js` physical field range evaluation and formatting (zero dependencies, shared by browser and Node)
 - `src/ascii.js` ASCII line protocols (config format v1.1: parsing, line building, and line splitting for NMEA $GPGGA / key=value lines, shared by browser and Node)
 - `src/parser.js` protocol parsing engine (shared by browser and Node)
 - `src/encoder.js` frame encoder (the inverse of parsing)
@@ -142,6 +147,7 @@ python3 build.py   # output: dist/protocol-tool.html
 
 ## Versions
 
+- v0.24: Field range warnings — numeric fields accept min/max (physical values, inclusive bounds); out-of-range rows turn red without making the frame invalid; includes config validation, CSV/xlsx range columns, JS/Python parser warnings, Markdown range columns, and C field comments (see CHANGELOG.md)
 - v0.23: Config diff — section 7 compares two library configs for metadata, frame structure, command-field settings, command and field additions/removals, property changes, and field reordering; fields match by name and hexadecimal command keys ignore case and leading zeros, without modifying either config (see CHANGELOG.md)
 - v0.22: Two-field trend comparison — section 11 gains a compare-field dropdown (off by default) to plot a second numeric field on the same chart as the primary (blue/orange lines with a legend, fields may come from different commands); same unit shares one scale, different units each scale to their own min-max with a note to compare synchrony only; per-field stats are shown on separate lines, switching/clearing/window/replay stay in sync, and CSV export still covers the primary field only (see CHANGELOG.md)
 - v0.21: Filter recordings by command — section 4 gains a command dropdown and a recording list; the dropdown filters by commands actually present in the recording (with frame counts and command names, unrecognized frames grouped separately), and the list keeps original frame numbers and times; command keys are extracted per the current config for both binary and ASCII line protocols, and filtering only affects viewing — replay and export still cover all frames (see CHANGELOG.md)

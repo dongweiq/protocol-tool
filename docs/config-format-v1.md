@@ -25,6 +25,7 @@
 - size: 仅 bytes 类型需要（字节数）；数值类型由 type 决定
 - endian: little | big（多字节时）
 - scale / offset: 物理值 = 原始值 × scale + offset
+- min / max: 可选有限数字，只对数值类型生效；按 scale/offset 之后的物理值判断，边界含等号，允许单界或 min==max，min 不能大于 max。超限只提示、不算帧错误，拼帧发送不拦截
 - unit: 单位字符串
 - choices: enum 类型的取值对照 { "0": "关", "1": "开" }
 - bits: bits 类型的位对照 { "0": "运行", "1": "故障" }，size 固定 1 字节（v1）
@@ -53,6 +54,7 @@ v1 只做二进制帧；v1.1 加上以换行结尾的文本行。同一份配置
 
 ### 字段（field）
 - 只有三种类型：`number`（十进制数，可配 scale / offset / unit）、`string`（原文）、`enum`（文本对照，如 `{"1": "GPS 定位"}`）
+- min / max: 可选有限数字，只对 `number` 生效；按 scale/offset 之后的物理值判断，边界含等号，允许单界或 min==max，min 不能大于 max。超限只提示、不算帧错误，空值 null 不判断，拼帧发送不拦截
 - delimited 模式：字段按顺序取命令 token 之后的 token；空 token（如 NMEA 里没定位时留空）解析为 null，不算错
 - keyvalue 模式：字段按 key 取值，行里缺了这个键就报错
 

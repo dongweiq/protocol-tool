@@ -20,6 +20,7 @@ function checksumValue(type, bytes) {
 }
 
 const TYPE_SIZE = { uint8: 1, int8: 1, uint16: 2, int16: 2, uint32: 4, int32: 4, float32: 4, enum: 1, bits: 1 };
+const parserEvaluateRange = typeof evaluateFieldRange === "function" ? evaluateFieldRange : require("./field-range.js").evaluateFieldRange;
 
 function readRaw(bytes, offset, field) {
   const size = field.type === "bytes" ? field.size : TYPE_SIZE[field.type];
@@ -93,6 +94,12 @@ function parseFrame(config, bytes) {
       item.value = raw.map(b => b.toString(16).toUpperCase().padStart(2, "0")).join(" ");
     } else {
       item.value = raw * (field.scale ?? 1) + (field.offset ?? 0);
+      const result = parserEvaluateRange(field, item.value);
+      if (result) {
+        item.outOfRange = result.outOfRange;
+        item.range = { min: result.min, max: result.max };
+        if (result.outOfRange) item.rangeWarning = result.warning;
+      }
     }
     if (field.unit) item.unit = field.unit;
     out.fields.push(item);

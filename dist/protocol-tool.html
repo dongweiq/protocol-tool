@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>协议解析工具 v0.23 团队版</title>
+<title>协议解析工具 v0.24 团队版</title>
 <style>
   body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; margin: 0; background: #f5f6f8; color: #222; }
   header { background: #1f2733; color: #fff; padding: 12px 16px; font-size: 17px; font-weight: 600; }
@@ -29,7 +29,7 @@
 </style>
 </head>
 <body>
-<header>协议解析工具 <small>v0.23 团队版 · 配置驱动 · 数据只在本机处理</small></header>
+<header>协议解析工具 <small>v0.24 团队版 · 配置驱动 · 数据只在本机处理</small></header>
 <main>
   <section>
     <h3>1. 连接设备（可选，先用模拟或粘贴也能跑通全流程）</h3>
@@ -80,6 +80,7 @@
   <section>
     <h3>5. 协议配置（JSON，改完点应用，换设备就换这份配置）</h3>
     <textarea id="config" spellcheck="false"></textarea>
+    <div class="muted">数值字段可加 "min"/"max"（物理值，含 scale/offset 之后），解析超限标红提示但不算帧错误。</div>
     <div class="row"><button id="btnApply" class="primary">应用配置</button><button id="btnResetCfg">恢复示例配置</button><span class="status" id="cfgStatus"></span></div>
   </section>
 
@@ -134,7 +135,7 @@
 
   <section>
     <h3>8. 协议文档导入（Excel / CSV 字段表 -> 协议配置）</h3>
-    <p class="hint">直接选 .xlsx 文件导入，不用再另存为 CSV（只读第一个工作表，表头认中英文：命令、命令名称、字段、类型、大小端、倍率、偏移、单位、枚举、位定义）。也可以把表另存为 CSV（UTF-8）后粘到下面。枚举和位定义写成 0=关;1=开 这种格式。帧头默认 AA 55、校验默认 CRC16-Modbus，导入后可在第 5 块改。</p>
+    <p class="hint">直接选 .xlsx 文件导入，不用再另存为 CSV（只读第一个工作表，表头认中英文：命令、命令名称、字段、类型、大小端、倍率、偏移、单位、枚举、位定义、最小值、最大值）。也可以把表另存为 CSV（UTF-8）后粘到下面。枚举和位定义写成 0=关;1=开 这种格式。帧头默认 AA 55、校验默认 CRC16-Modbus，导入后可在第 5 块改。</p>
     <div class="row">
       <input type="file" id="xlsxFile" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="flex:1;min-width:200px;">
       <button id="btnXlsxImport" class="primary">导入 xlsx 文件</button>
@@ -239,12 +240,16 @@ const DEFAULT_CONFIG = {
         },
         {
           "endian": "little",
+          "max": 125,
+          "min": -40,
           "name": "温度",
           "scale": 0.1,
           "type": "int16",
           "unit": "℃"
         },
         {
+          "max": 100,
+          "min": 0,
           "name": "电量",
           "type": "uint8",
           "unit": "%"
@@ -272,6 +277,8 @@ const DEFAULT_CONFIG = {
           "type": "enum"
         },
         {
+          "max": 100,
+          "min": 0,
           "name": "亮度",
           "type": "uint8",
           "unit": "%"
@@ -296,8 +303,38 @@ const DEFAULT_CONFIG = {
     }
   },
   "name": "示例设备-机器人状态协议",
-  "version": "1.0"
+  "version": "1.1"
 };
+"use strict";
+
+function formatFieldRange(field) {
+  const min = field && Number.isFinite(field.min) ? field.min : null;
+  const max = field && Number.isFinite(field.max) ? field.max : null;
+  if (min === null && max === null) return "";
+  const unit = field.unit ? " " + field.unit : "";
+  if (min !== null && max !== null) return `${min}–${max}${unit}`;
+  return min !== null ? `≥${min}${unit}` : `≤${max}${unit}`;
+}
+
+function evaluateFieldRange(field, value) {
+  const min = field && Number.isFinite(field.min) ? field.min : null;
+  const max = field && Number.isFinite(field.max) ? field.max : null;
+  if ((min === null && max === null) || !Number.isFinite(value)) return null;
+  const outOfRange = (min !== null && value < min) || (max !== null && value > max);
+  let warning = null;
+  if (outOfRange) {
+    const unit = field.unit ? " " + field.unit : "";
+    if (min !== null && max !== null) warning = `超出范围：应为 ${min}–${max}${unit}`;
+    else if (min !== null) warning = `低于下限 ${min}${unit}`;
+    else warning = `高于上限 ${max}${unit}`;
+  }
+  return { min, max, outOfRange, warning };
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = { evaluateFieldRange, formatFieldRange };
+}
+
 "use strict";
 // 协议解析引擎 v1：读配置 -> 把原始字节拆成字段。浏览器和 Node 都能跑。
 
@@ -320,6 +357,7 @@ function checksumValue(type, bytes) {
 }
 
 const TYPE_SIZE = { uint8: 1, int8: 1, uint16: 2, int16: 2, uint32: 4, int32: 4, float32: 4, enum: 1, bits: 1 };
+const parserEvaluateRange = typeof evaluateFieldRange === "function" ? evaluateFieldRange : require("./field-range.js").evaluateFieldRange;
 
 function readRaw(bytes, offset, field) {
   const size = field.type === "bytes" ? field.size : TYPE_SIZE[field.type];
@@ -393,6 +431,12 @@ function parseFrame(config, bytes) {
       item.value = raw.map(b => b.toString(16).toUpperCase().padStart(2, "0")).join(" ");
     } else {
       item.value = raw * (field.scale ?? 1) + (field.offset ?? 0);
+      const result = parserEvaluateRange(field, item.value);
+      if (result) {
+        item.outOfRange = result.outOfRange;
+        item.range = { min: result.min, max: result.max };
+        if (result.outOfRange) item.rangeWarning = result.warning;
+      }
     }
     if (field.unit) item.unit = field.unit;
     out.fields.push(item);
@@ -416,6 +460,7 @@ if (typeof module !== "undefined" && module.exports) {
 
 const ASCII_FIELD_TYPES = ["number", "string", "enum"];
 const ASCII_MODES = ["delimited", "keyvalue"];
+const asciiEvaluateRange = typeof evaluateFieldRange === "function" ? evaluateFieldRange : require("./field-range.js").evaluateFieldRange;
 
 function isAsciiConfig(config) {
   return !!(config && config.frame && config.frame.kind === "ascii");
@@ -540,6 +585,12 @@ function parseAsciiLine(config, line) {
       if (!Number.isFinite(num)) { out.errors.push(`字段 ${f.name} 不是数字：${token}`); break; }
       item.raw = num;
       item.value = num * (f.scale ?? 1) + (f.offset ?? 0);
+      const result = asciiEvaluateRange(f, item.value);
+      if (result) {
+        item.outOfRange = result.outOfRange;
+        item.range = { min: result.min, max: result.max };
+        if (result.outOfRange) item.rangeWarning = result.warning;
+      }
     } else if (f.type === "enum") {
       item.value = (f.choices || {})[token] ?? token;
     } else {
@@ -642,7 +693,9 @@ if (typeof module !== "undefined" && module.exports) {
 // 这是团队版的核心：一处修改定义，三端代码和文档一起重新生成，永远一致。
 
 const CG_TYPE_SIZE = { uint8: 1, int8: 1, uint16: 2, int16: 2, uint32: 4, int32: 4, float32: 4, enum: 1, bits: 1 };
-const TOOL_VERSION = "v0.23";
+const TOOL_VERSION = "v0.24";
+const cgFormatRange = typeof formatFieldRange === "function" ? formatFieldRange : require("./field-range.js").formatFieldRange;
+const cgEvaluateRange = typeof evaluateFieldRange === "function" ? evaluateFieldRange : require("./field-range.js").evaluateFieldRange;
 
 function canonicalStringify(value) {
   if (Array.isArray(value)) return JSON.stringify(value.map(canonicalizeValue));
@@ -734,13 +787,13 @@ function generateMarkdown(config) {
   for (const [key, cmd] of Object.entries(config.commands)) {
     lines.push(`## 命令 ${key}：${cmd.name}`);
     lines.push("");
-    lines.push("| 字段 | 偏移 | 长度(字节) | 类型 | 大小端 | 倍率 | 单位 | 说明 |");
-    lines.push("| --- | --- | --- | --- | --- | --- | --- | --- |");
+    lines.push("| 字段 | 偏移 | 长度(字节) | 类型 | 大小端 | 倍率 | 单位 | 值域 | 说明 |");
+    lines.push("| --- | --- | --- | --- | --- | --- | --- | --- | --- |");
     for (const f of layout(config, cmd)) {
       let note = "";
       if (f.type === "enum") note = Object.entries(f.choices || {}).map(([v, l]) => `${v}=${l}`).join("，");
       if (f.type === "bits") note = Object.entries(f.bits || {}).map(([v, l]) => `bit${v}=${l}`).join("，");
-      lines.push(`| ${f.name} | ${f.byteOffset} | ${f.size} | ${f.type} | ${f.endian || "-"} | ${f.scale ?? 1} | ${f.unit || "-"} | ${note} |`);
+      lines.push(`| ${f.name} | ${f.byteOffset} | ${f.size} | ${f.type} | ${f.endian || "-"} | ${f.scale ?? 1} | ${f.unit || "-"} | ${cgFormatRange(f) || "-"} | ${note} |`);
     }
     lines.push("");
   }
@@ -776,15 +829,15 @@ function generateMarkdownAscii(config) {
   for (const [key, cmd] of Object.entries(config.commands || {})) {
     lines.push(`## 命令 ${key}：${cmd.name}`);
     lines.push("");
-    if (mode === "keyvalue") lines.push("| 字段 | 键 | 类型 | 倍率 | 单位 | 说明 |");
-    else lines.push("| 字段 | token 位置 | 类型 | 倍率 | 单位 | 说明 |");
-    lines.push("| --- | --- | --- | --- | --- | --- |");
+    if (mode === "keyvalue") lines.push("| 字段 | 键 | 类型 | 倍率 | 单位 | 值域 | 说明 |");
+    else lines.push("| 字段 | token 位置 | 类型 | 倍率 | 单位 | 值域 | 说明 |");
+    lines.push("| --- | --- | --- | --- | --- | --- | --- |");
     const base = mode === "keyvalue" ? 0 : (cf.token || 0) + 1;
     (cmd.fields || []).forEach((f, i) => {
       let note = "";
       if (f.type === "enum") note = Object.entries(f.choices || {}).map(([v, l]) => `${v}=${l}`).join("，");
       const pos = mode === "keyvalue" ? (f.key || f.name) : String(base + i);
-      lines.push(`| ${f.name} | ${pos} | ${f.type} | ${f.scale ?? 1} | ${f.unit || "-"} | ${note} |`);
+      lines.push(`| ${f.name} | ${pos} | ${f.type} | ${f.scale ?? 1} | ${f.unit || "-"} | ${cgFormatRange(f) || "-"} | ${note} |`);
     });
     lines.push("");
   }
@@ -793,6 +846,7 @@ function generateMarkdownAscii(config) {
 
 // JS / Python 生成：内嵌配置 + 通用运行时（生成物可直接独立运行）
 const JS_RUNTIME = `
+${cgEvaluateRange.toString()}
 function crc16Modbus(bytes){let crc=0xFFFF;for(const b of bytes){crc^=b;for(let i=0;i<8;i++){crc=(crc&1)?((crc>>1)^0xA001):(crc>>1);}}return crc;}
 const TSZ={uint8:1,int8:1,uint16:2,int16:2,uint32:4,int32:4,float32:4,enum:1,bits:1};
 function parseFrame(bytes){
@@ -815,10 +869,15 @@ function parseFrame(bytes){
     const size=f.type==="bytes"?f.size:TSZ[f.type];const sl=bytes.slice(off,off+size);
     let v=0;const ord=f.endian==="big"?sl:[...sl].reverse();for(const b of ord)v=v*256+b;
     const bits=size*8;if(f.type.startsWith("int")&&v>=2**(bits-1))v-=2**bits;
+    if(f.type==="float32")v=new DataView(new Uint8Array(sl).buffer).getFloat32(0,f.endian!=="big");
     const item={name:f.name,raw:v};
     if(f.type==="bits")item.value=Object.entries(f.bits||{}).filter(([bit])=>v&(1<<Number(bit))).map(([,l])=>l);
     else if(f.type==="enum")item.value=(f.choices||{})[String(v)]??v;
-    else item.value=v*(f.scale??1)+(f.offset??0);
+    else {
+      item.value=v*(f.scale??1)+(f.offset??0);
+      const range=f.type==="bytes"?null:evaluateFieldRange(f,item.value);
+      if(range){item.outOfRange=range.outOfRange;if(range.outOfRange)item.rangeWarning=range.warning;}
+    }
     if(f.unit)item.unit=f.unit;
     out.fields.push(item);off+=size;
   }
@@ -832,6 +891,32 @@ function generateJS(config) {
 }
 
 const PY_RUNTIME = `
+def _finite_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+def _range_number(value):
+    return str(int(value)) if value == int(value) else str(value)
+
+def _apply_field_range(field, item):
+    minimum = field.get("min")
+    maximum = field.get("max")
+    minimum = minimum if _finite_number(minimum) else None
+    maximum = maximum if _finite_number(maximum) else None
+    value = item["value"]
+    if (minimum is None and maximum is None) or not _finite_number(value):
+        return
+    outside = (minimum is not None and value < minimum) or (maximum is not None and value > maximum)
+    item["out_of_range"] = outside
+    if outside:
+        unit = " " + str(field["unit"]) if field.get("unit") else ""
+        if minimum is not None and maximum is not None:
+            warning = "超出范围：应为 " + _range_number(minimum) + "–" + _range_number(maximum) + unit
+        elif minimum is not None:
+            warning = "低于下限 " + _range_number(minimum) + unit
+        else:
+            warning = "高于上限 " + _range_number(maximum) + unit
+        item["range_warning"] = warning
+
 def _crc16_modbus(data):
     crc = 0xFFFF
     for b in data:
@@ -869,6 +954,8 @@ def parse_frame(data):
     for f in cmd["fields"]:
         size = f["size"] if f["type"] == "bytes" else _TSZ[f["type"]]
         raw = int.from_bytes(data[off:off+size], "big" if f.get("endian") == "big" else "little", signed=f["type"].startswith("int"))
+        if f["type"] == "float32":
+            raw = struct.unpack(">f" if f.get("endian") == "big" else "<f", bytes(data[off:off+size]))[0]
         item = {"name": f["name"], "raw": raw}
         if f["type"] == "bits":
             item["value"] = [label for bit, label in (f.get("bits") or {}).items() if raw & (1 << int(bit))]
@@ -876,6 +963,7 @@ def parse_frame(data):
             item["value"] = (f.get("choices") or {}).get(str(raw), raw)
         else:
             item["value"] = raw * f.get("scale", 1) + f.get("offset", 0)
+            if f["type"] != "bytes": _apply_field_range(f, item)
         if f.get("unit"): item["unit"] = f["unit"]
         out["fields"].append(item); off += size
     out["ok"] = len(out["errors"]) == 0
@@ -884,7 +972,7 @@ def parse_frame(data):
 
 function generatePython(config) {
   assertNotAscii(config, "Python");
-  return `${generatedHeader(config, "#")}\n\nimport json\nCONFIG = json.loads(r'''${JSON.stringify(config, null, 2)}''')\n${PY_RUNTIME}\n`;
+  return `${generatedHeader(config, "#")}\n\nimport json\nimport math\nimport struct\nCONFIG = json.loads(r'''${JSON.stringify(config, null, 2)}''')\n${PY_RUNTIME}\n`;
 }
 
 function generateC(config) {
@@ -938,7 +1026,8 @@ function generateC(config) {
     lines.push(`    case ${key}: { /* ${cmd.name} */`);
     layout(config, cmd).forEach((f, idx) => {
       const scale = f.scale ?? 1, offv = f.offset ?? 0;
-      lines.push(`      r.values[${idx}] = read_field(data, ${f.byteOffset}, ${f.size}, ${f.endian === "big" ? 1 : 0}, ${f.type.startsWith("int") ? 1 : 0}) * ${scale} + ${offv}; /* ${f.name}${f.unit ? " " + f.unit : ""} */`);
+      const range = cgFormatRange(f);
+      lines.push(`      r.values[${idx}] = read_field(data, ${f.byteOffset}, ${f.size}, ${f.endian === "big" ? 1 : 0}, ${f.type.startsWith("int") ? 1 : 0}) * ${scale} + ${offv}; /* ${f.name}${f.unit ? " " + f.unit : ""}${range ? "，值域 " + range : ""} */`);
     });
     lines.push(`      r.value_count = ${cmd.fields.length};`);
     lines.push("      break; }");
@@ -1059,7 +1148,7 @@ if (typeof module !== "undefined" && module.exports) {
 "use strict";
 // 协议文档导入（CSV 版）：把团队现成的字段表粘进来，一键生成协议配置草稿。
 // 支持的列（中英文表头都认，顺序任意，多余列忽略）：
-// 命令 | 命令名称 | 字段 | 类型 | 大小端 | 倍率 | 偏移 | 单位 | 枚举 | 位定义 | 字节数
+// 命令 | 命令名称 | 字段 | 类型 | 大小端 | 倍率 | 偏移 | 单位 | 枚举 | 位定义 | 字节数 | min（最小值/下限） | max（最大值/上限）
 // 枚举/位定义写法：0=关;1=开（分隔符 ; 或 |，等号也可用 :）
 // Excel 里另存为 CSV（UTF-8）后把内容粘进工具即可。
 
@@ -1086,6 +1175,7 @@ const COL_ALIAS = {
   offset: ["offset", "偏移", "偏移量"], unit: ["unit", "单位"],
   choices: ["choices", "枚举", "枚举值"], bits: ["bits", "位定义", "状态位"],
   size: ["size", "字节数", "长度"],
+  min: ["min", "最小值", "下限"], max: ["max", "最大值", "上限"],
 };
 const TYPE_ALIAS = {
   u8: "uint8", uint8: "uint8", "unsigned char": "uint8", i8: "int8", int8: "int8", char: "int8",
@@ -1136,6 +1226,14 @@ function rowsToConfig(rows, options = {}) {
     const type = TYPE_ALIAS[rawType];
     if (!type) throw new Error(`不认识的类型写法：${get(cells, "type")}（字段 ${get(cells, "field")}）`);
     const field = { name: get(cells, "field").trim(), type };
+    for (const bound of ["min", "max"]) {
+      const cell = get(cells, bound).trim();
+      if (cell !== "") {
+        const value = Number(cell);
+        if (!Number.isFinite(value)) throw new Error(`字段 ${field.name} 的 ${bound} 必须是有限数字`);
+        field[bound] = value;
+      }
+    }
     const endian = get(cells, "endian").trim().toLowerCase();
     if (type === "uint16" || type === "int16" || type === "uint32" || type === "int32" || type === "float32") {
       field.endian = (endian.includes("big") || endian.includes("大")) ? "big" : "little";
@@ -1410,6 +1508,14 @@ function validateConfig(config) {
       if (!f.name) errors.push(`命令 ${key} 里有字段没写名字`);
       else if (seen.has(f.name)) errors.push(`命令 ${key} 里字段名重复：${f.name}`);
       seen.add(f.name);
+      if ("min" in f || "max" in f) {
+        for (const bound of ["min", "max"]) {
+          if (bound in f && !Number.isFinite(f[bound])) errors.push(`字段 ${f.name} 的 ${bound} 必须是有限数字`);
+        }
+        if (Number.isFinite(f.min) && Number.isFinite(f.max) && f.min > f.max) errors.push(`字段 ${f.name} 的 min 不能大于 max`);
+        const numeric = isAscii ? f.type === "number" : ["uint8", "int8", "uint16", "int16", "uint32", "int32", "float32"].includes(f.type);
+        if (!numeric) errors.push(`字段 ${f.name} 的值域只对数值字段生效`);
+      }
       if (isAscii) {
         if (!ASCII_CFG_TYPES.includes(f.type)) errors.push(`字段 ${f.name} 类型不支持：${f.type}（ASCII 行协议只支持 ${ASCII_CFG_TYPES.join("/")}）`);
         if (f.type === "enum" && (!f.choices || Object.keys(f.choices).length === 0)) errors.push(`字段 ${f.name} 是 enum 类型，必须给 choices 枚举对照`);
@@ -2886,18 +2992,24 @@ const PRESET_CONFIGS = {
         "fields": [
           {
             "key": "TEMP",
+            "max": 125,
+            "min": -40,
             "name": "温度",
             "type": "number",
             "unit": "℃"
           },
           {
             "key": "HUM",
+            "max": 100,
+            "min": 0,
             "name": "湿度",
             "type": "number",
             "unit": "%"
           },
           {
             "key": "BAT",
+            "max": 100,
+            "min": 0,
             "name": "电量",
             "type": "number",
             "unit": "%"
@@ -2953,9 +3065,9 @@ function render(bytes) {
   if (r.commandName) html += `命令：${escapeHtml(r.commandName)}（${escapeHtml(r.command)}）  校验：${r.checksumOk ? '<span class="ok">通过</span>' : '<span class="bad">失败</span>'}\n`;
   for (const f of r.fields) {
     const val = Array.isArray(f.value) ? (f.value.join("、") || "无") : (f.value === null ? "（空）" : f.value);
-    html += `  ${escapeHtml(f.name)} = ${escapeHtml(val)}${f.unit ? " " + escapeHtml(f.unit) : ""}  <span class="raw">(原始 ${escapeHtml(f.raw)})</span>\n`;
+    html += `<span${f.outOfRange ? ' class="bad"' : ""}>  ${escapeHtml(f.name)} = ${escapeHtml(val)}${f.unit ? " " + escapeHtml(f.unit) : ""}  <span${f.outOfRange ? "" : ' class="raw"'}>(原始 ${escapeHtml(f.raw)})</span>${f.outOfRange ? "  ⚠ " + escapeHtml(f.rangeWarning) : ""}</span>\n`;
   }
-  for (const e of r.errors) html += `<span class="bad">  ⚠ ${e}</span>\n`;
+  for (const e of r.errors) html += `<span class="bad">  ⚠ ${escapeHtml(e)}</span>\n`;
   div.innerHTML = html;
   const log = $("log");
   log.prepend(div);

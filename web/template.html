@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>协议解析工具 v0.23 团队版</title>
+<title>协议解析工具 v0.24 团队版</title>
 <style>
   body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; margin: 0; background: #f5f6f8; color: #222; }
   header { background: #1f2733; color: #fff; padding: 12px 16px; font-size: 17px; font-weight: 600; }
@@ -29,7 +29,7 @@
 </style>
 </head>
 <body>
-<header>协议解析工具 <small>v0.23 团队版 · 配置驱动 · 数据只在本机处理</small></header>
+<header>协议解析工具 <small>v0.24 团队版 · 配置驱动 · 数据只在本机处理</small></header>
 <main>
   <section>
     <h3>1. 连接设备（可选，先用模拟或粘贴也能跑通全流程）</h3>
@@ -80,6 +80,7 @@
   <section>
     <h3>5. 协议配置（JSON，改完点应用，换设备就换这份配置）</h3>
     <textarea id="config" spellcheck="false"></textarea>
+    <div class="muted">数值字段可加 "min"/"max"（物理值，含 scale/offset 之后），解析超限标红提示但不算帧错误。</div>
     <div class="row"><button id="btnApply" class="primary">应用配置</button><button id="btnResetCfg">恢复示例配置</button><span class="status" id="cfgStatus"></span></div>
   </section>
 
@@ -134,7 +135,7 @@
 
   <section>
     <h3>8. 协议文档导入（Excel / CSV 字段表 -> 协议配置）</h3>
-    <p class="hint">直接选 .xlsx 文件导入，不用再另存为 CSV（只读第一个工作表，表头认中英文：命令、命令名称、字段、类型、大小端、倍率、偏移、单位、枚举、位定义）。也可以把表另存为 CSV（UTF-8）后粘到下面。枚举和位定义写成 0=关;1=开 这种格式。帧头默认 AA 55、校验默认 CRC16-Modbus，导入后可在第 5 块改。</p>
+    <p class="hint">直接选 .xlsx 文件导入，不用再另存为 CSV（只读第一个工作表，表头认中英文：命令、命令名称、字段、类型、大小端、倍率、偏移、单位、枚举、位定义、最小值、最大值）。也可以把表另存为 CSV（UTF-8）后粘到下面。枚举和位定义写成 0=关;1=开 这种格式。帧头默认 AA 55、校验默认 CRC16-Modbus，导入后可在第 5 块改。</p>
     <div class="row">
       <input type="file" id="xlsxFile" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="flex:1;min-width:200px;">
       <button id="btnXlsxImport" class="primary">导入 xlsx 文件</button>
@@ -224,6 +225,7 @@
 </main>
 <script>
 /*__CONFIG__*/
+/*__FIELD_RANGE__*/
 /*__PARSER__*/
 /*__ASCII__*/
 /*__CODEGEN__*/
@@ -277,9 +279,9 @@ function render(bytes) {
   if (r.commandName) html += `命令：${escapeHtml(r.commandName)}（${escapeHtml(r.command)}）  校验：${r.checksumOk ? '<span class="ok">通过</span>' : '<span class="bad">失败</span>'}\n`;
   for (const f of r.fields) {
     const val = Array.isArray(f.value) ? (f.value.join("、") || "无") : (f.value === null ? "（空）" : f.value);
-    html += `  ${escapeHtml(f.name)} = ${escapeHtml(val)}${f.unit ? " " + escapeHtml(f.unit) : ""}  <span class="raw">(原始 ${escapeHtml(f.raw)})</span>\n`;
+    html += `<span${f.outOfRange ? ' class="bad"' : ""}>  ${escapeHtml(f.name)} = ${escapeHtml(val)}${f.unit ? " " + escapeHtml(f.unit) : ""}  <span${f.outOfRange ? "" : ' class="raw"'}>(原始 ${escapeHtml(f.raw)})</span>${f.outOfRange ? "  ⚠ " + escapeHtml(f.rangeWarning) : ""}</span>\n`;
   }
-  for (const e of r.errors) html += `<span class="bad">  ⚠ ${e}</span>\n`;
+  for (const e of r.errors) html += `<span class="bad">  ⚠ ${escapeHtml(e)}</span>\n`;
   div.innerHTML = html;
   const log = $("log");
   log.prepend(div);

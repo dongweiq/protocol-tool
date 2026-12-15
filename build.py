@@ -3,6 +3,7 @@ import json, pathlib
 root = pathlib.Path(__file__).parent
 tpl = (root / "web" / "template.html").read_text(encoding="utf-8")
 parser = (root / "src" / "parser.js").read_text(encoding="utf-8")
+field_range = (root / "src" / "field-range.js").read_text(encoding="utf-8")
 ascii = (root / "src" / "ascii.js").read_text(encoding="utf-8")
 cfg = json.loads((root / "examples" / "robot-status.json").read_text(encoding="utf-8"))
 
@@ -30,6 +31,7 @@ preset_configs = {
     "kv-sensor": json.loads((root / "examples" / "kv-sensor.json").read_text(encoding="utf-8")),
 }
 out = tpl.replace("/*__PARSER__*/", parser)
+out = out.replace("/*__FIELD_RANGE__*/", field_range)
 out = out.replace("/*__ASCII__*/", ascii)
 out = out.replace("/*__CODEGEN__*/", codegen)
 out = out.replace("/*__ENCODER__*/", encoder)
