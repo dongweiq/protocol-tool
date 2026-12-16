@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>协议解析工具 v0.24 团队版</title>
+<title>协议解析工具 v0.25 团队版</title>
 <style>
   body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; margin: 0; background: #f5f6f8; color: #222; }
   header { background: #1f2733; color: #fff; padding: 12px 16px; font-size: 17px; font-weight: 600; }
@@ -29,7 +29,7 @@
 </style>
 </head>
 <body>
-<header>协议解析工具 <small>v0.24 团队版 · 配置驱动 · 数据只在本机处理</small></header>
+<header>协议解析工具 <small>v0.25 团队版 · 配置驱动 · 数据只在本机处理</small></header>
 <main>
   <section>
     <h3>1. 连接设备（可选，先用模拟或粘贴也能跑通全流程）</h3>
@@ -59,6 +59,12 @@
     <div class="row">
       <button id="btnRecord">开始录制</button>
       <button id="btnReplay" disabled>回放录制</button>
+      <select id="replaySpeed" style="min-width:210px;" title="回放速度，回放中改也立即对下一帧生效">
+        <option value="0.5">回放速度：0.5 倍速（每帧 1 秒）</option>
+        <option value="1" selected>回放速度：1 倍速（每帧 0.5 秒）</option>
+        <option value="2">回放速度：2 倍速（每帧 0.25 秒）</option>
+        <option value="original">回放速度：按原始间隔（最长等 5 秒）</option>
+      </select>
       <span class="status" id="recStatus">未录制</span>
     </div>
     <div class="row">
@@ -74,7 +80,7 @@
       <span id="recFilterStatus" class="status"></span>
     </div>
     <div id="recList"></div>
-    <div class="muted">联调时打开录制，所有收到的帧都会存下来；回去点回放就能重现当时的解析过程，方便复盘和发给别人复现问题。导出的文件（hex 文本每行一帧、JSON 带配置名）可以直接发给同事，对方导入后点回放就能看到同样的解析结果。录制列表太长时可用上面的下拉按命令字过滤，只看某一命令的帧（盯某个寄存器的往返）；过滤只影响列表查看，回放与导出仍是全部帧。</div>
+    <div class="muted">联调时打开录制，所有收到的帧都会存下来；回去点回放就能重现当时的解析过程，方便复盘和发给别人复现问题。导出的文件（hex 文本每行一帧、JSON 带配置名）可以直接发给同事，对方导入后点回放就能看到同样的解析结果。录制列表太长时可用上面的下拉按命令字过滤，只看某一命令的帧（盯某个寄存器的往返）；过滤只影响列表查看，回放与导出仍是全部帧。回放速度可选 0.5 / 1 / 2 倍速（1 倍速是原来的每帧 0.5 秒），或按录制时的原始时间间隔回放（没记时间的帧按 0.5 秒、间隔太长最多等 5 秒）；回放中改速度对下一帧立即生效。</div>
   </section>
 
   <section>
@@ -237,6 +243,7 @@
 /*__PRESETS__*/
 /*__RECORDING__*/
 /*__RECORDING_FILTER__*/
+/*__REPLAY_SPEED__*/
 /*__TREND__*/
 /*__CMDPRESET__*/
 /*__LIBBACKUP__*/
@@ -465,16 +472,23 @@ $("btnReplay").addEventListener("click", () => {
   if (replayTimer || recorded.length === 0) return;
   $("log").innerHTML = "";
   resetTrend(trendSeries); resetTrend(trendSeries2); drawTrend();
+  // 快照一份帧列表：回放中就算又开始录制/导入，也按点回放时这份播完。
+  // 每帧播出前现读速度下拉，回放中改速度对下一帧立即生效。
+  const frames = recorded.slice();
   let i = 0;
-  $("recStatus").textContent = `回放中 0/${recorded.length}`;
-  replayTimer = setInterval(() => {
-    if (i >= recorded.length) { clearInterval(replayTimer); replayTimer = null; $("recStatus").textContent = `回放完成，共 ${recorded.length} 帧`; return; }
+  const speedLabel = () => replaySpeedLabel($("replaySpeed").value);
+  $("recStatus").textContent = `回放中 0/${frames.length}（${speedLabel()}）`;
+  const step = () => {
+    replayTimer = null;
     const wasRecording = recording; recording = false;
-    render(recorded[i].bytes);
+    render(frames[i].bytes);
     recording = wasRecording;
     i++;
-    $("recStatus").textContent = `回放中 ${i}/${recorded.length}`;
-  }, 500);
+    if (i >= frames.length) { $("recStatus").textContent = `回放完成，共 ${frames.length} 帧（${speedLabel()}）`; return; }
+    $("recStatus").textContent = `回放中 ${i}/${frames.length}（${speedLabel()}）`;
+    replayTimer = setTimeout(step, replayDelayMs(frames, i, $("replaySpeed").value));
+  };
+  replayTimer = setTimeout(step, replayDelayMs(frames, 0, $("replaySpeed").value));
 });
 
 // ---------- 配置 ----------
