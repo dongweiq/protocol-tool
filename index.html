@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>协议解析工具 v0.25 团队版</title>
+<title>协议解析工具 v0.26 团队版</title>
 <style>
   body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; margin: 0; background: #f5f6f8; color: #222; }
   header { background: #1f2733; color: #fff; padding: 12px 16px; font-size: 17px; font-weight: 600; }
@@ -29,7 +29,7 @@
 </style>
 </head>
 <body>
-<header>协议解析工具 <small>v0.25 团队版 · 配置驱动 · 数据只在本机处理</small></header>
+<header>协议解析工具 <small>v0.26 团队版 · 配置驱动 · 数据只在本机处理</small></header>
 <main>
   <section>
     <h3>1. 连接设备（可选，先用模拟或粘贴也能跑通全流程）</h3>
@@ -183,6 +183,7 @@
 
   <section>
     <h3>11. 数值字段趋势（可选第二个字段同图对比，调传感器时直接看变化是否同步）</h3>
+    <div class="muted">字段配了 min/max 时会画值域上下限虚线，尚未收到数据也能查看。</div>
     <div class="row">
       <select id="trendField" style="flex:2;min-width:180px;"></select>
       <select id="trendField2" style="flex:2;min-width:180px;"></select>
@@ -195,6 +196,14 @@
       <button id="trendExportCsv" title="只导出主字段的趋势数据">导出 CSV</button>
     </div>
     <svg id="trendSvg" viewBox="0 0 600 120" style="width:100%;height:120px;background:#f8fafc;border:1px solid #e2e5ea;border-radius:8px;margin-top:8px;">
+      <line id="trendRefMin" x1="8" x2="592" stroke="#2563eb" stroke-dasharray="4 3" style="display:none;"></line>
+      <text id="trendRefMinLabel" x="10" font-size="10" fill="#2563eb" style="display:none;"></text>
+      <line id="trendRefMax" x1="8" x2="592" stroke="#2563eb" stroke-dasharray="4 3" style="display:none;"></line>
+      <text id="trendRefMaxLabel" x="10" font-size="10" fill="#2563eb" style="display:none;"></text>
+      <line id="trendRef2Min" x1="8" x2="592" stroke="#ea580c" stroke-dasharray="4 3" style="display:none;"></line>
+      <text id="trendRef2MinLabel" x="590" text-anchor="end" font-size="10" fill="#ea580c" style="display:none;"></text>
+      <line id="trendRef2Max" x1="8" x2="592" stroke="#ea580c" stroke-dasharray="4 3" style="display:none;"></line>
+      <text id="trendRef2MaxLabel" x="590" text-anchor="end" font-size="10" fill="#ea580c" style="display:none;"></text>
       <path id="trendPath" d="" fill="none" stroke="#2563eb" stroke-width="2"></path>
       <circle id="trendDot" r="4" fill="#2563eb" style="display:none;"></circle>
       <path id="trendPath2" d="" fill="none" stroke="#ea580c" stroke-width="2"></path>
@@ -699,7 +708,7 @@ if (typeof module !== "undefined" && module.exports) {
 // 这是团队版的核心：一处修改定义，三端代码和文档一起重新生成，永远一致。
 
 const CG_TYPE_SIZE = { uint8: 1, int8: 1, uint16: 2, int16: 2, uint32: 4, int32: 4, float32: 4, enum: 1, bits: 1 };
-const TOOL_VERSION = "v0.25";
+const TOOL_VERSION = "v0.26";
 const cgFormatRange = typeof formatFieldRange === "function" ? formatFieldRange : require("./field-range.js").formatFieldRange;
 const cgEvaluateRange = typeof evaluateFieldRange === "function" ? evaluateFieldRange : require("./field-range.js").evaluateFieldRange;
 
@@ -2094,7 +2103,7 @@ const NUMERIC_TYPES = ["int8", "int16", "int32", "uint8", "uint16", "uint32", "f
 const DEFAULT_WINDOW = 60;
 
 // 从配置里列出能画趋势的数值字段（枚举、状态位、原始字节不算数值）。
-// 返回 [{command, commandName, name, unit, label}]，label 直接给网页下拉框用。
+// 返回 [{command, commandName, name, unit, min, max, label}]，label 直接给网页下拉框用。
 function listNumericFields(config) {
   const out = [];
   for (const [key, cmd] of Object.entries((config && config.commands) || {})) {
@@ -2105,6 +2114,7 @@ function listNumericFields(config) {
         commandName: cmd.name || key,
         name: f.name,
         unit: f.unit || "",
+        ...trendFieldBounds(f),
         label: `${cmd.name || key} · ${f.name}${f.unit ? "（" + f.unit + "）" : ""}`,
       });
     }
@@ -2158,16 +2168,47 @@ function trendSvgPath(series, width, height, pad) {
   return trendSvgPathWithScale(series, width, height, pad, trendStats(series));
 }
 
+// 只接受有限数字的物理值界限，不把字符串或缺失值转成数字。
+function trendFieldBounds(field) {
+  return {
+    min: field && Number.isFinite(field.min) ? field.min : null,
+    max: field && Number.isFinite(field.max) ? field.max : null,
+  };
+}
+
+// 数据与有效界取并集；空序列无界返回 null，单界和相等双界保留零跨度。
+function trendPlotScale(series, field) {
+  const stats = trendStats(series);
+  const bounds = trendFieldBounds(field);
+  const values = [bounds.min, bounds.max];
+  if (stats.count) values.push(stats.min, stats.max);
+  const finite = values.filter(Number.isFinite);
+  return finite.length ? { min: Math.min(...finite), max: Math.max(...finite) } : null;
+}
+
+// 折线与参考线共用同一纵坐标映射，零跨度时放在画布中间。
+function trendValueY(value, scale, height, pad) {
+  const h = height || 120;
+  const p = pad === undefined ? 8 : pad;
+  const span = scale.max - scale.min;
+  return Math.round((span === 0 ? h / 2 : h - p - ((value - scale.min) * (h - 2 * p)) / span) * 100) / 100;
+}
+
+function trendReferenceLines(field, scale, height, pad) {
+  if (!scale) return [];
+  const bounds = trendFieldBounds(field);
+  return ["min", "max"].filter(kind => bounds[kind] !== null).map(kind => ({
+    kind, value: bounds[kind], y: trendValueY(bounds[kind], scale, height, pad),
+  }));
+}
+
 function trendSvgPathWithScale(series, width, height, pad, scale) {
   const w = width || 600;
-  const h = height || 120;
   const p = pad === undefined ? 8 : pad;
   const pts = (series && series.points) || [];
   if (!pts.length) return { path: "", points: [] };
-  const span = scale.max - scale.min;
   const px = i => (pts.length === 1 ? w / 2 : p + (i * (w - 2 * p)) / (pts.length - 1));
-  const py = v => (span === 0 ? h / 2 : h - p - ((v - scale.min) * (h - 2 * p)) / span);
-  const points = pts.map((v, i) => [Math.round(px(i) * 100) / 100, Math.round(py(v) * 100) / 100]);
+  const points = pts.map((v, i) => [Math.round(px(i) * 100) / 100, trendValueY(v, scale, height, pad)]);
   if (points.length < 2) return { path: "", points };
   const path = points.map(([x, y], i) => (i === 0 ? `M ${x} ${y}` : `L ${x} ${y}`)).join(" ");
   return { path, points };
@@ -2177,22 +2218,28 @@ function resolveCompareField(primaryKey, compareKey) {
   return typeof compareKey === "string" && compareKey.length > 0 && compareKey !== primaryKey ? compareKey : "";
 }
 
-function trendComparePaths(primarySeries, compareSeries, width, height, pad, sharedScale) {
+function trendComparePaths(primarySeries, compareSeries, width, height, pad, sharedScale, opts = {}) {
   const primaryStats = trendStats(primarySeries);
   const compareStats = compareSeries == null ? null : trendStats(compareSeries);
-  const populatedStats = [primaryStats, compareStats].filter(stats => stats && stats.count);
-  const combinedScale = {
-    min: Math.min(...populatedStats.map(stats => stats.min)),
-    max: Math.max(...populatedStats.map(stats => stats.max)),
-  };
+  const primaryScale = trendPlotScale(primarySeries, opts.primaryField);
+  const compareScale = compareStats === null ? null : trendPlotScale(compareSeries, opts.compareField);
+  const scales = [primaryScale, compareScale].filter(Boolean);
+  const combinedScale = scales.length ? {
+    min: Math.min(...scales.map(scale => scale.min)),
+    max: Math.max(...scales.map(scale => scale.max)),
+  } : null;
+  const scale1 = sharedScale ? combinedScale : primaryScale;
+  const scale2 = sharedScale ? combinedScale : compareScale;
   return {
     primary: {
-      ...trendSvgPathWithScale(primarySeries, width, height, pad, sharedScale ? combinedScale : primaryStats),
+      ...trendSvgPathWithScale(primarySeries, width, height, pad, scale1),
       stats: primaryStats,
+      referenceLines: trendReferenceLines(opts.primaryField, scale1, height, pad),
     },
     compare: compareStats === null ? null : {
-      ...trendSvgPathWithScale(compareSeries, width, height, pad, sharedScale ? combinedScale : compareStats),
+      ...trendSvgPathWithScale(compareSeries, width, height, pad, scale2),
       stats: compareStats,
+      referenceLines: trendReferenceLines(opts.compareField, scale2, height, pad),
     },
   };
 }
@@ -2211,6 +2258,7 @@ if (typeof module !== "undefined" && module.exports) {
     NUMERIC_TYPES, DEFAULT_WINDOW,
     listNumericFields, createTrend, pushTrend, resetTrend, trendStats, trendToCsv, trendSvgPath,
     resolveCompareField, trendComparePaths, trendScaleNote,
+    trendFieldBounds, trendPlotScale, trendReferenceLines,
   };
 }
 
@@ -3815,8 +3863,22 @@ function drawTrend() {
   const compareKey = resolveCompareField($("trendField").value, $("trendField2").value);
   const compareField = fields.find(f => f.command + "|" + f.name === compareKey);
   const paths = trendComparePaths(trendSeries, compareField ? trendSeries2 : null, 600, 120, 8,
-    !!primaryField && !!compareField && primaryField.unit === compareField.unit);
+    !!primaryField && !!compareField && primaryField.unit === compareField.unit, { primaryField, compareField });
   for (const [suffix, result] of [["", paths.primary], ["2", paths.compare]]) {
+    const field = suffix ? compareField : primaryField;
+    for (const kind of ["min", "max"]) {
+      const ref = result && result.referenceLines.find(line => line.kind === kind);
+      const id = "trendRef" + suffix + (kind === "min" ? "Min" : "Max");
+      const line = $(id);
+      const label = $(id + "Label");
+      line.style.display = label.style.display = ref ? "" : "none";
+      if (ref) {
+        line.setAttribute("y1", ref.y); line.setAttribute("y2", ref.y);
+        // 上限标签在线下、下限在线上；限制基线，避免文字贴边或超出画布。
+        label.setAttribute("y", Math.max(12, Math.min(116, ref.y + (kind === "max" ? 12 : -4))));
+        label.textContent = `${kind === "min" ? "下限" : "上限"} ${ref.value}${field.unit}`;
+      }
+    }
     $("trendPath" + suffix).setAttribute("d", result ? result.path : "");
     const dot = $("trendDot" + suffix);
     if (result && result.points.length) {
@@ -3837,16 +3899,18 @@ function drawTrend() {
     item.appendChild(document.createTextNode(field.label));
     legend.appendChild(item);
   }
-  const statsText = (stats, field) => {
+  const statsText = (stats, field, emptyText) => {
     const unit = field ? field.unit : "";
-    return stats.count === 0 ? "暂无数据"
+    const bounds = trendFieldBounds(field);
+    const limits = ["min", "max"].filter(kind => bounds[kind] !== null)
+      .map(kind => `${kind === "min" ? "下限" : "上限"} ${bounds[kind]}${unit}`);
+    const text = stats.count === 0 ? (emptyText || "暂无数据")
       : `当前 ${stats.current}${unit}　最小 ${stats.min}${unit}　最大 ${stats.max}${unit}　（已收 ${stats.count} 帧）`;
+    return text + (limits.length ? `；虚线为值域上下限：${limits.join("，")}` : "");
   };
   $("trendStats").textContent = compareField
     ? `${primaryField.label}：${statsText(paths.primary.stats, primaryField)}\n${compareField.label}：${statsText(paths.compare.stats, compareField)}\n${trendScaleNote(primaryField, compareField)}`
-    : paths.primary.stats.count === 0
-      ? "暂无数据：选一个数值字段，收到帧后这里会画最近 N 帧的折线。"
-      : statsText(paths.primary.stats, primaryField);
+    : statsText(paths.primary.stats, primaryField, "暂无数据：选一个数值字段，收到帧后这里会画最近 N 帧的折线");
 }
 $("trendField").addEventListener("change", () => {
   resetTrend(trendSeries);
