@@ -7,7 +7,7 @@ const NUMERIC_TYPES = ["int8", "int16", "int32", "uint8", "uint16", "uint32", "f
 const DEFAULT_WINDOW = 60;
 
 // 从配置里列出能画趋势的数值字段（枚举、状态位、原始字节不算数值）。
-// 返回 [{command, commandName, name, unit, label}]，label 直接给网页下拉框用。
+// 返回 [{command, commandName, name, unit, min, max, label}]，label 直接给网页下拉框用。
 function listNumericFields(config) {
   const out = [];
   for (const [key, cmd] of Object.entries((config && config.commands) || {})) {
@@ -18,6 +18,7 @@ function listNumericFields(config) {
         commandName: cmd.name || key,
         name: f.name,
         unit: f.unit || "",
+        ...trendFieldBounds(f),
         label: `${cmd.name || key} · ${f.name}${f.unit ? "（" + f.unit + "）" : ""}`,
       });
     }
@@ -71,16 +72,47 @@ function trendSvgPath(series, width, height, pad) {
   return trendSvgPathWithScale(series, width, height, pad, trendStats(series));
 }
 
+// 只接受有限数字的物理值界限，不把字符串或缺失值转成数字。
+function trendFieldBounds(field) {
+  return {
+    min: field && Number.isFinite(field.min) ? field.min : null,
+    max: field && Number.isFinite(field.max) ? field.max : null,
+  };
+}
+
+// 数据与有效界取并集；空序列无界返回 null，单界和相等双界保留零跨度。
+function trendPlotScale(series, field) {
+  const stats = trendStats(series);
+  const bounds = trendFieldBounds(field);
+  const values = [bounds.min, bounds.max];
+  if (stats.count) values.push(stats.min, stats.max);
+  const finite = values.filter(Number.isFinite);
+  return finite.length ? { min: Math.min(...finite), max: Math.max(...finite) } : null;
+}
+
+// 折线与参考线共用同一纵坐标映射，零跨度时放在画布中间。
+function trendValueY(value, scale, height, pad) {
+  const h = height || 120;
+  const p = pad === undefined ? 8 : pad;
+  const span = scale.max - scale.min;
+  return Math.round((span === 0 ? h / 2 : h - p - ((value - scale.min) * (h - 2 * p)) / span) * 100) / 100;
+}
+
+function trendReferenceLines(field, scale, height, pad) {
+  if (!scale) return [];
+  const bounds = trendFieldBounds(field);
+  return ["min", "max"].filter(kind => bounds[kind] !== null).map(kind => ({
+    kind, value: bounds[kind], y: trendValueY(bounds[kind], scale, height, pad),
+  }));
+}
+
 function trendSvgPathWithScale(series, width, height, pad, scale) {
   const w = width || 600;
-  const h = height || 120;
   const p = pad === undefined ? 8 : pad;
   const pts = (series && series.points) || [];
   if (!pts.length) return { path: "", points: [] };
-  const span = scale.max - scale.min;
   const px = i => (pts.length === 1 ? w / 2 : p + (i * (w - 2 * p)) / (pts.length - 1));
-  const py = v => (span === 0 ? h / 2 : h - p - ((v - scale.min) * (h - 2 * p)) / span);
-  const points = pts.map((v, i) => [Math.round(px(i) * 100) / 100, Math.round(py(v) * 100) / 100]);
+  const points = pts.map((v, i) => [Math.round(px(i) * 100) / 100, trendValueY(v, scale, height, pad)]);
   if (points.length < 2) return { path: "", points };
   const path = points.map(([x, y], i) => (i === 0 ? `M ${x} ${y}` : `L ${x} ${y}`)).join(" ");
   return { path, points };
@@ -90,22 +122,28 @@ function resolveCompareField(primaryKey, compareKey) {
   return typeof compareKey === "string" && compareKey.length > 0 && compareKey !== primaryKey ? compareKey : "";
 }
 
-function trendComparePaths(primarySeries, compareSeries, width, height, pad, sharedScale) {
+function trendComparePaths(primarySeries, compareSeries, width, height, pad, sharedScale, opts = {}) {
   const primaryStats = trendStats(primarySeries);
   const compareStats = compareSeries == null ? null : trendStats(compareSeries);
-  const populatedStats = [primaryStats, compareStats].filter(stats => stats && stats.count);
-  const combinedScale = {
-    min: Math.min(...populatedStats.map(stats => stats.min)),
-    max: Math.max(...populatedStats.map(stats => stats.max)),
-  };
+  const primaryScale = trendPlotScale(primarySeries, opts.primaryField);
+  const compareScale = compareStats === null ? null : trendPlotScale(compareSeries, opts.compareField);
+  const scales = [primaryScale, compareScale].filter(Boolean);
+  const combinedScale = scales.length ? {
+    min: Math.min(...scales.map(scale => scale.min)),
+    max: Math.max(...scales.map(scale => scale.max)),
+  } : null;
+  const scale1 = sharedScale ? combinedScale : primaryScale;
+  const scale2 = sharedScale ? combinedScale : compareScale;
   return {
     primary: {
-      ...trendSvgPathWithScale(primarySeries, width, height, pad, sharedScale ? combinedScale : primaryStats),
+      ...trendSvgPathWithScale(primarySeries, width, height, pad, scale1),
       stats: primaryStats,
+      referenceLines: trendReferenceLines(opts.primaryField, scale1, height, pad),
     },
     compare: compareStats === null ? null : {
-      ...trendSvgPathWithScale(compareSeries, width, height, pad, sharedScale ? combinedScale : compareStats),
+      ...trendSvgPathWithScale(compareSeries, width, height, pad, scale2),
       stats: compareStats,
+      referenceLines: trendReferenceLines(opts.compareField, scale2, height, pad),
     },
   };
 }
@@ -124,5 +162,6 @@ if (typeof module !== "undefined" && module.exports) {
     NUMERIC_TYPES, DEFAULT_WINDOW,
     listNumericFields, createTrend, pushTrend, resetTrend, trendStats, trendToCsv, trendSvgPath,
     resolveCompareField, trendComparePaths, trendScaleNote,
+    trendFieldBounds, trendPlotScale, trendReferenceLines,
   };
 }

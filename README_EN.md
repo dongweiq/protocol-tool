@@ -23,7 +23,7 @@ The idea of this tool is: **don't standardize the protocol contents, standardize
 - Config validation: configs are checked automatically before being applied (duplicate field names, unsupported types, out-of-range bit definitions, …), catching basic mistakes before bring-up
 - Built-in protocol example library: four real protocol presets — Modbus RTU read holding registers, a BLE temperature/humidity sensor, GPS $GPGGA, and key=value temperature-humidity lines — load with one click and parse example frames; any config in the protocol library or the example library can be exported as an example JSON file, and a config JSON file received from a colleague can be imported as a new preset
 - ASCII line protocols: config format v1.1 supports newline-terminated text lines, such as GPS NMEA $GPGGA sentences and key=value lines; NMEA XOR checksum, empty fields, and line-based splitting are handled, and the example library has two ready-made ASCII configs ($GPGGA / key=value temperature-humidity sensor)
-- Numeric field trend chart: pick a numeric field and watch a live line chart of the last 30 / 60 / 120 frames with current / min / max; optionally add a second field on the same chart (e.g. temperature vs humidity) — same unit shares one scale, different units scale independently with a note — so sensor tuning doesn't need a second tool
+- Numeric field trend chart: pick a numeric field and watch a live line chart of the last 30 / 60 / 120 frames with current / min / max; optionally add a second field on the same chart (e.g. temperature vs humidity) — same unit shares one scale, different units scale independently with a note — configured min/max bounds appear as labeled dashed range lines even before data arrives, so sensor tuning doesn't need a second tool
 - Simulated device: with no hardware at hand, the tool generates data frames from the current config to exercise the whole flow
 
 All data is processed locally in the browser and never passes through any server, which suits proprietary protocols.
@@ -84,6 +84,9 @@ node tests/library-rename.test.js
 # v0.23 feature tests (config diff)
 node tests/config-diff.test.js
 
+# v0.26 feature tests (trend range reference lines)
+node tests/trend-reference.test.js
+
 # v0.25 feature tests (adjustable replay speed)
 node tests/replay-speed.test.js
 
@@ -133,7 +136,7 @@ python3 build.py   # output: dist/protocol-tool.html
 - `src/recording.js` communication log exporter/importer (hex text / JSON, auto-detects format, same code for export and import)
 - `src/recording-filter.js` filter recordings by command (extracts the command key per current config, ASCII line protocols included; pure functions shared by browser and Node)
 - `src/replay-speed.js` replay speed (wait-time calculation for 0.5x / 1x / 2x and original timing; pure functions shared by browser and Node)
-- `src/trend.js` numeric field trend (last N frames, statistics, SVG line coordinates, shared/independent scales for two-field comparison, shared by browser and Node)
+- `src/trend.js` numeric field trend (last N frames, statistics, SVG line coordinates, shared/independent scales for two-field comparison, range reference lines, shared by browser and Node)
 - `src/cmdpreset.js` command presets & timed sending (preset validation, frame building, loop scheduler, list serialization, shared by browser and Node)
 - `src/library-search.js` protocol library search by name (pure front-end filter: keyword matches names only, case-insensitive, shared by browser and Node)
 - `src/library-backup.js` protocol library full backup (export a backup JSON / restore from a backup: merge or replace, validated entry by entry, shared by browser and Node)
@@ -151,6 +154,7 @@ python3 build.py   # output: dist/protocol-tool.html
 
 ## Versions
 
+- v0.26: Trend range reference lines — configured min/max bounds on primary and comparison fields appear as dashed lines with values and units; independent/shared scales include both data and bounds, empty series still show their limits, and statistics list the range values (see CHANGELOG.md)
 - v0.25: Adjustable replay speed — section 4 gains a replay-speed dropdown with 0.5x / 1x / 2x (1x is the original 0.5 seconds per frame) or replay at the original recorded timing (frames without timestamps wait 0.5 seconds, long gaps wait at most 5 seconds); changing speed mid-replay takes effect on the next frame and the status line shows the current speed (see CHANGELOG.md)
 - v0.24: Field range warnings — numeric fields accept min/max (physical values, inclusive bounds); out-of-range rows turn red without making the frame invalid; includes config validation, CSV/xlsx range columns, JS/Python parser warnings, Markdown range columns, and C field comments (see CHANGELOG.md)
 - v0.23: Config diff — section 7 compares two library configs for metadata, frame structure, command-field settings, command and field additions/removals, property changes, and field reordering; fields match by name and hexadecimal command keys ignore case and leading zeros, without modifying either config (see CHANGELOG.md)
