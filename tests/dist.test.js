@@ -10,15 +10,15 @@ const html = fs.readFileSync(path.join(__dirname, "..", "dist", "protocol-tool.h
 let failed = 0;
 function check(name, cond) { if (cond) console.log("  ✓ " + name); else { failed++; console.log("  ✗ " + name); } }
 
-check("构建占位符已全部替换", !/__FIELD_RANGE__|__PARSER__|__ASCII__|__CODEGEN__|__ENCODER__|__IMPORTER__|__XLSX__|__VALIDATE__|__CONFIG__|__FRAMING__|__PRESETS__|__RECORDING__|__RECORDING_FILTER__|__REPLAY_SPEED__|__TREND__|__CMDPRESET__|__LIBBACKUP__|__LIBSEARCH__|__LIBSORT__|__LIBRENAME__|__LIBDUPLICATE__|__CONFIG_DIFF__|__PRESET_CONFIGS__/.test(html));
+check("构建占位符已全部替换", !/__FIELD_RANGE__|__PARSER__|__ASCII__|__CODEGEN__|__ENCODER__|__IMPORTER__|__XLSX__|__VALIDATE__|__CONFIG__|__FRAMING__|__PRESETS__|__RECORDING__|__RECORDING_FILTER__|__RECORDING_INSPECT__|__REPLAY_SPEED__|__TREND__|__CMDPRESET__|__LIBBACKUP__|__LIBSEARCH__|__LIBSORT__|__LIBRENAME__|__LIBDUPLICATE__|__CONFIG_DIFF__|__PRESET_CONFIGS__/.test(html));
 const m = html.match(/<script>([\s\S]*)<\/script>/);
 check("能提取出内联脚本", !!m);
 const tmp = "/tmp/protocol-tool-dist-check.js";
 fs.writeFileSync(tmp, m[1]);
 try { execSync(`node --check ${tmp}`, { stdio: "pipe" }); check("内联脚本语法检查通过（无同名声明冲突）", true); }
 catch (e) { check("内联脚本语法检查通过（无同名声明冲突）：" + e.stderr.toString().split("\n")[0], false); }
-check("页面包含 v0.26 全部功能块", ["btnCsvImport", "btnXlsxImport", "xlsxFile", "btnBuild", "btnSendSerial", "btnSendBle", "sendCmd", "presetList", "btnExportHex", "btnExportJson", "recFile", "btnImportRec", "recCmdFilter", "recFilterStatus", "recList", "replaySpeed", "trendField", "trendField2", "trendWindow", "trendSvg", "trendPath", "trendPath2", "trendDot2", "trendLegend", "trendStats", "btnTrendClear", "trendExportCsv", "presetName", "presetCmd", "presetVals", "presetInterval", "btnPresetSave", "cmdPresetList", "presetFile", "btnPresetImport", "presetImportStatus", "btnLibBackupExport", "libBackupFile", "libBackupMode", "btnLibBackupRestore", "libBackupStatus", "libSearch", "libSearchStatus", "libSort", "diffA", "diffB", "btnDiff", "diffResult"].every(id => html.includes(id)));
-check("页面标题已是 v0.26", html.includes("<title>协议解析工具 v0.26"));
+check("页面包含 v0.27 全部功能块", ["btnCsvImport", "btnXlsxImport", "xlsxFile", "btnBuild", "btnSendSerial", "btnSendBle", "sendCmd", "presetList", "btnExportHex", "btnExportJson", "recFile", "btnImportRec", "recCmdFilter", "recFilterStatus", "recInspectStatus", "recList", "parseSection", "replaySpeed", "trendField", "trendField2", "trendWindow", "trendSvg", "trendPath", "trendPath2", "trendDot2", "trendLegend", "trendStats", "btnTrendClear", "trendExportCsv", "presetName", "presetCmd", "presetVals", "presetInterval", "btnPresetSave", "cmdPresetList", "presetFile", "btnPresetImport", "presetImportStatus", "btnLibBackupExport", "libBackupFile", "libBackupMode", "btnLibBackupRestore", "libBackupStatus", "libSearch", "libSearchStatus", "libSort", "diffA", "diffB", "btnDiff", "diffResult"].every(id => html.includes(id)));
+check("页面标题已是 v0.27", html.includes("<title>协议解析工具 v0.27"));
 check("页面包含值域判断函数", html.includes("function evaluateFieldRange("));
 check("页面包含值域说明文案", html.includes('数值字段可加 "min"/"max"') && html.includes("解析超限标红提示但不算帧错误"));
 check("页面包含配置对比函数与文案", html.includes("diffConfigs") && html.includes("formatConfigDiff") && html.includes("对比两份配置"));
@@ -32,6 +32,7 @@ check("页面包含示例库导出/导入函数", html.includes("serializePreset
 check("页面包含记录导出/导入函数", html.includes("exportHex") && html.includes("parseRecording") && html.includes("exportJson"));
 check("页面包含录制按命令过滤函数与下拉", html.includes("filterRecordingsByCommand") && html.includes("listRecordingCommands") && html.includes("renderRecordingList") && html.includes("按命令过滤"));
 check("页面包含回放速度函数与下拉", html.includes("normalizeReplaySpeed") && html.includes("replayDelayMs") && html.includes("replaySpeedLabel") && html.includes("按原始间隔"));
+check("页面包含录制单帧解析函数与可点击行", ["function inspectRecordingFrame(", "function getRecordingFrame(", "function recordingInspectRenderOptions(", "function inspectRecordedFrame(", "rec-frame", "aria-current", "点击单独解析", "正在查看"].every(text => html.includes(text)));
 check("页面包含趋势函数与 CSV 导出函数", html.includes("listNumericFields") && html.includes("trendSvgPath") && html.includes("pushTrend") && html.includes("trendToCsv"));
 check("页面包含趋势值域参考线函数与虚线元素", ["function trendFieldBounds(", "function trendPlotScale(", "function trendReferenceLines(", 'id="trendRefMin"', 'id="trendRefMax"', 'id="trendRef2Min"', 'id="trendRef2Max"', 'id="trendRefMinLabel"', 'id="trendRefMaxLabel"', 'id="trendRef2MinLabel"', 'id="trendRef2MaxLabel"', 'stroke-dasharray="4 3"'].every(text => html.includes(text)));
 check("页面包含趋势双字段对比函数与文案", html.includes("resolveCompareField") && html.includes("trendComparePaths") && html.includes("trendScaleNote") && html.includes("不对比（只看一条线）"));

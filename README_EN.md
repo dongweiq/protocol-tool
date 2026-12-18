@@ -16,7 +16,7 @@ The idea of this tool is: **don't standardize the protocol contents, standardize
 - Field range warnings: numeric fields accept min/max for physical values after scale/offset (inclusive bounds); out-of-range rows turn red without making the frame invalid or blocking frame building/sending, with matching CSV/xlsx import and code/document generation support
 - One config, many outputs: the same config generates **JS / Python / C parser code** and a **Markdown protocol document** — regenerate after a protocol change and all three stay in sync (verified by automated three-way consistency tests)
 - Protocol library: save a tuned config with a name and version note, and teammates can switch to the same protocol with one click; duplicate an entry to create a variant to edit; the whole library can be exported as one backup JSON file and restored on another computer (merge or replace, validated entry by entry, a broken file is rejected as a whole); compare two configs for command and field additions, removals, and changes
-- Record / replay: the whole bring-up session is recorded and can be replayed later to reproduce a problem; the recording list can be filtered by command to view only one command's frames (filtering only affects viewing — replay and export still cover all frames); replay speed can be 0.5x / 1x / 2x or the original recorded timing (capped at a 5-second wait), so long recordings no longer mean long waits
+- Record / replay: the whole bring-up session is recorded and can be replayed later to reproduce a problem; the recording list can be filtered by command to view only one command's frames (filtering only affects viewing — replay and export still cover all frames), and clicking any frame parses just that frame in the result area (the selected row is highlighted, without re-recording it or feeding the trend chart); replay speed can be 0.5x / 1x / 2x or the original recorded timing (capped at a 5-second wait), so long recordings no longer mean long waits
 - Frame builder: the inverse of parsing — fill in field values in the tool and it assembles a complete frame (length and checksum computed automatically), ready to send to the device over serial / Bluetooth without hand-computing bytes
 - Command presets & timed sending: save frequently used commands as one-click buttons, and send them repeatedly on an interval (watchdog / polling scenarios) — minimum interval 100 ms, sends once immediately on start, and stops automatically with a message if sending fails
 - Protocol table import: pick an existing Excel protocol table (.xlsx file) directly, or paste it as CSV, and get a draft protocol config in one click — no need to hand-write a config from scratch
@@ -84,6 +84,9 @@ node tests/library-rename.test.js
 # v0.23 feature tests (config diff)
 node tests/config-diff.test.js
 
+# v0.27 feature tests (click a recording frame to parse it alone)
+node tests/recording-inspect.test.js
+
 # v0.26 feature tests (trend range reference lines)
 node tests/trend-reference.test.js
 
@@ -135,6 +138,7 @@ python3 build.py   # output: dist/protocol-tool.html
 - `src/encoder.js` frame encoder (the inverse of parsing)
 - `src/recording.js` communication log exporter/importer (hex text / JSON, auto-detects format, same code for export and import)
 - `src/recording-filter.js` filter recordings by command (extracts the command key per current config, ASCII line protocols included; pure functions shared by browser and Node)
+- `src/recording-inspect.js` click a recording frame to parse it alone (selected-index normalization, copied single-frame extraction, render options that neither re-record nor feed the trend chart; pure functions shared by browser and Node)
 - `src/replay-speed.js` replay speed (wait-time calculation for 0.5x / 1x / 2x and original timing; pure functions shared by browser and Node)
 - `src/trend.js` numeric field trend (last N frames, statistics, SVG line coordinates, shared/independent scales for two-field comparison, range reference lines, shared by browser and Node)
 - `src/cmdpreset.js` command presets & timed sending (preset validation, frame building, loop scheduler, list serialization, shared by browser and Node)
@@ -154,6 +158,7 @@ python3 build.py   # output: dist/protocol-tool.html
 
 ## Versions
 
+- v0.27: Click a recording frame to parse it alone — every row in the section 4 recording list is clickable (keyboard Enter works too); section 3 shows just that frame's fields with the selected row highlighted and the original frame number and recorded time in the heading; command filtering still selects by original index, binary and ASCII line protocols both work, inspecting neither re-records the frame nor feeds the trend chart, and clicking during replay stops the replay first (see CHANGELOG.md)
 - v0.26: Trend range reference lines — configured min/max bounds on primary and comparison fields appear as dashed lines with values and units; independent/shared scales include both data and bounds, empty series still show their limits, and statistics list the range values (see CHANGELOG.md)
 - v0.25: Adjustable replay speed — section 4 gains a replay-speed dropdown with 0.5x / 1x / 2x (1x is the original 0.5 seconds per frame) or replay at the original recorded timing (frames without timestamps wait 0.5 seconds, long gaps wait at most 5 seconds); changing speed mid-replay takes effect on the next frame and the status line shows the current speed (see CHANGELOG.md)
 - v0.24: Field range warnings — numeric fields accept min/max (physical values, inclusive bounds); out-of-range rows turn red without making the frame invalid; includes config validation, CSV/xlsx range columns, JS/Python parser warnings, Markdown range columns, and C field comments (see CHANGELOG.md)
