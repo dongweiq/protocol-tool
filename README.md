@@ -87,8 +87,8 @@ node tests/library-rename.test.js
 # v0.23 新功能测试（配置对比 diff）
 node tests/config-diff.test.js
 
-# v0.27 新功能测试（录制列表点击单帧解析）
-node tests/recording-inspect.test.js
+# v0.28 新功能测试（录制列表解析状态徽标）
+node tests/recording-status.test.js
 
 # v0.26 新功能测试（趋势图值域参考线）
 node tests/trend-reference.test.js
@@ -143,6 +143,7 @@ python3 build.py   # 产物在 dist/protocol-tool.html
 - `src/recording.js` 通信记录导出/导入器（hex 文本 / JSON，自动识别格式，导出导入同一份代码）
 - `src/recording-filter.js` 录制记录按命令过滤（按当前配置提取命令字，含 ASCII 行协议；纯函数，浏览器与 Node 共用）
 - `src/recording-inspect.js` 录制列表点击单帧解析（选中下标归一化、单帧取出拷贝、只解析不重新录制/不喂趋势的 render 选项；纯函数，浏览器与 Node 共用）
+- `src/recording-status.js` 录制帧解析状态判定与汇总（纯函数，浏览器与 Node 共用）
 - `src/replay-speed.js` 回放速度（0.5 / 1 / 2 倍速与原始间隔的等待毫秒计算；纯函数，浏览器与 Node 共用）
 - `src/trend.js` 数值字段趋势（最近 N 帧序列、统计、SVG 折线坐标、双字段对比的共用/独立刻度、值域参考线，浏览器与 Node 共用）
 - `src/cmdpreset.js` 命令预置与定时发送（预置校验、拼帧、循环调度器、列表序列化，浏览器与 Node 共用）
@@ -161,6 +162,7 @@ python3 build.py   # 产物在 dist/protocol-tool.html
 
 ## 版本
 
+- v0.28：录制列表解析状态徽标——每帧显示正常、校验失败、未定义命令、无法识别或解析异常徽标，标题带状态详情，过滤栏汇总全部录制状态；页面按录制对象缓存状态，避免录制过程中重复解析全部帧（详见 CHANGELOG.md）
 - v0.27：录制列表点击单帧解析——第 4 块录制列表每一帧都可点击（键盘回车也行），第 3 块解析区单独显示这一帧的字段并高亮选中行，标题带原帧号与录制时间；命令过滤后仍按原下标点中正确的帧，二进制与 ASCII 行协议都支持，单帧查看不重新录制、不喂给趋势图，回放中点击会先停下回放（详见 CHANGELOG.md）
 - v0.26：趋势图值域参考线——主字段与对比字段配置 min/max 时显示带单位的上下限虚线，数据与界的并集决定独立/共用刻度；空序列也能显示值域，统计区列出具体界值（详见 CHANGELOG.md）
 - v0.25：回放速度可调——第 4 块新增回放速度下拉，可选 0.5 / 1 / 2 倍速（1 倍速是原来的每帧 0.5 秒）或按录制时的原始时间间隔回放（没记时间的帧按 0.5 秒、间隔太长最多等 5 秒）；回放中改速度对下一帧立即生效，状态区显示当前速度（详见 CHANGELOG.md）

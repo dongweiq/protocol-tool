@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>协议解析工具 v0.27 团队版</title>
+<title>协议解析工具 v0.28 团队版</title>
 <style>
   body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; margin: 0; background: #f5f6f8; color: #222; }
   header { background: #1f2733; color: #fff; padding: 12px 16px; font-size: 17px; font-weight: 600; }
@@ -30,10 +30,16 @@
   .rec-frame:hover { background: #f0f5ff; }
   .rec-frame.selected { background: #e3edff; box-shadow: inset 3px 0 0 #2563eb; }
   .rec-frame:focus-visible { outline: 2px solid #2563eb; outline-offset: -2px; }
+  .rec-badge { display: inline-block; padding: 1px 5px; border-radius: 4px; font-size: 0.82em; line-height: 1.35; white-space: nowrap; vertical-align: 1px; }
+  .rec-badge-ok { background: #dcfce7; color: #166534; }
+  .rec-badge-checksum { background: #fee2e2; color: #991b1b; }
+  .rec-badge-undefined-command { background: #ffedd5; color: #9a3412; }
+  .rec-badge-unrecognized { background: #e5e7eb; color: #4b5563; }
+  .rec-badge-error { background: #f3e8ff; color: #6b21a8; }
 </style>
 </head>
 <body>
-<header>协议解析工具 <small>v0.27 团队版 · 配置驱动 · 数据只在本机处理</small></header>
+<header>协议解析工具 <small>v0.28 团队版 · 配置驱动 · 数据只在本机处理</small></header>
 <main>
   <section>
     <h3>1. 连接设备（可选，先用模拟或粘贴也能跑通全流程）</h3>
@@ -258,6 +264,7 @@
 /*__RECORDING__*/
 /*__RECORDING_FILTER__*/
 /*__RECORDING_INSPECT__*/
+/*__RECORDING_STATUS__*/
 /*__REPLAY_SPEED__*/
 /*__TREND__*/
 /*__CMDPRESET__*/
@@ -409,6 +416,30 @@ function inspectRecordedFrame(index) {
     $("recInspectStatus").textContent = "单帧解析失败：" + e.message;
   }
 }
+const recordingStatusCache = new WeakMap();
+function cachedRecordingStatus(record) {
+  if (!record || typeof record !== "object") return recordingFrameStatus(config, record && record.bytes);
+  const hit = recordingStatusCache.get(record);
+  if (hit && hit.config === config) return hit.status;
+  const status = recordingFrameStatus(config, record.bytes);
+  recordingStatusCache.set(record, { config, status });
+  return status;
+}
+function recordingStatusSummaryText() {
+  if (!recorded.length) return "";
+  const counts = { ok: 0, checksum: 0, "undefined-command": 0, unrecognized: 0, error: 0 };
+  for (const record of recorded) {
+    const status = cachedRecordingStatus(record).status;
+    counts[status] = (counts[status] || 0) + 1;
+  }
+  const abnormal = [
+    ["checksum", "校验失败"],
+    ["undefined-command", "未定义命令"],
+    ["unrecognized", "无法识别"],
+    ["error", "解析异常"],
+  ].filter(([key]) => counts[key]).map(([key, label]) => `${label} ${counts[key]}`);
+  return counts.ok === recorded.length ? " · 全部正常" : (abnormal.length ? " · " + abnormal.join(" · ") : "");
+}
 function renderRecordingList() {
   const sel = $("recCmdFilter");
   if (!sel) return;
@@ -430,7 +461,7 @@ function renderRecordingList() {
   sel.value = [...sel.options].some(o => o.value === prev) ? prev : RECORDING_FILTER_ALL;
   const filtered = filterRecordingsByCommand(config, recorded, sel.value);
   $("recFilterStatus").textContent = recorded.length
-    ? `显示 ${filtered.length} / ${recorded.length} 帧${filtered.length > 200 ? "（列表只渲染最近 200 帧）" : ""}`
+    ? `显示 ${filtered.length} / ${recorded.length} 帧${filtered.length > 200 ? "（列表只渲染最近 200 帧）" : ""}${recordingStatusSummaryText()}`
     : "";
   selectedRecordingIndex = normalizeSelectedRecordingIndex(recorded, selectedRecordingIndex);
   if (selectedRecordingIndex === null) $("recInspectStatus").textContent = "";
@@ -452,11 +483,12 @@ function renderRecordingList() {
     row.className = "rec-frame" + (selected ? " selected" : "");
     row.dataset.index = String(item.index);
     if (selected) row.setAttribute("aria-current", "true");
-    row.title = `点击单独解析${recordingFrameLabel(item.index)}`;
+    const frameStatus = cachedRecordingStatus(item.record);
+    row.title = `点击单独解析${recordingFrameLabel(item.index)}（${frameStatus.label}${frameStatus.detail ? "：" + frameStatus.detail : ""}）`;
     const when = item.record.at ? new Date(item.record.at).toLocaleTimeString() : "无时间";
     const cmdLabel = item.command === null ? "无法识别命令" : item.command + (item.commandName ? " " + item.commandName : "");
     const raw = ascii ? asciiBytesToText(item.record.bytes) : toHex(item.record.bytes);
-    row.innerHTML = `#${item.index + 1} ${escapeHtml(when)}　${escapeHtml(cmdLabel)}　<span class="raw">${escapeHtml(raw)}</span>`;
+    row.innerHTML = `#${item.index + 1} ${escapeHtml(when)}　${escapeHtml(cmdLabel)}　<span class="rec-badge rec-badge-${frameStatus.status}">${escapeHtml(frameStatus.label)}</span>　<span class="raw">${escapeHtml(raw)}</span>`;
     row.addEventListener("click", () => inspectRecordedFrame(item.index));
     list.appendChild(row);
   }

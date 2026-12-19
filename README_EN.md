@@ -84,8 +84,8 @@ node tests/library-rename.test.js
 # v0.23 feature tests (config diff)
 node tests/config-diff.test.js
 
-# v0.27 feature tests (click a recording frame to parse it alone)
-node tests/recording-inspect.test.js
+# v0.28 feature tests (recording-list parse-status badges)
+node tests/recording-status.test.js
 
 # v0.26 feature tests (trend range reference lines)
 node tests/trend-reference.test.js
@@ -139,6 +139,7 @@ python3 build.py   # output: dist/protocol-tool.html
 - `src/recording.js` communication log exporter/importer (hex text / JSON, auto-detects format, same code for export and import)
 - `src/recording-filter.js` filter recordings by command (extracts the command key per current config, ASCII line protocols included; pure functions shared by browser and Node)
 - `src/recording-inspect.js` click a recording frame to parse it alone (selected-index normalization, copied single-frame extraction, render options that neither re-record nor feed the trend chart; pure functions shared by browser and Node)
+- `src/recording-status.js` classify and summarize recording-frame parse status (pure functions shared by browser and Node)
 - `src/replay-speed.js` replay speed (wait-time calculation for 0.5x / 1x / 2x and original timing; pure functions shared by browser and Node)
 - `src/trend.js` numeric field trend (last N frames, statistics, SVG line coordinates, shared/independent scales for two-field comparison, range reference lines, shared by browser and Node)
 - `src/cmdpreset.js` command presets & timed sending (preset validation, frame building, loop scheduler, list serialization, shared by browser and Node)
@@ -158,6 +159,7 @@ python3 build.py   # output: dist/protocol-tool.html
 
 ## Versions
 
+- v0.28: Recording-list parse-status badges — every frame shows a badge for normal, checksum failure, undefined command, unrecognized input, or another parse error; the title includes status detail and the filter line summarizes all recorded statuses, with per-record caching during recording (see CHANGELOG.md)
 - v0.27: Click a recording frame to parse it alone — every row in the section 4 recording list is clickable (keyboard Enter works too); section 3 shows just that frame's fields with the selected row highlighted and the original frame number and recorded time in the heading; command filtering still selects by original index, binary and ASCII line protocols both work, inspecting neither re-records the frame nor feeds the trend chart, and clicking during replay stops the replay first (see CHANGELOG.md)
 - v0.26: Trend range reference lines — configured min/max bounds on primary and comparison fields appear as dashed lines with values and units; independent/shared scales include both data and bounds, empty series still show their limits, and statistics list the range values (see CHANGELOG.md)
 - v0.25: Adjustable replay speed — section 4 gains a replay-speed dropdown with 0.5x / 1x / 2x (1x is the original 0.5 seconds per frame) or replay at the original recorded timing (frames without timestamps wait 0.5 seconds, long gaps wait at most 5 seconds); changing speed mid-replay takes effect on the next frame and the status line shows the current speed (see CHANGELOG.md)
