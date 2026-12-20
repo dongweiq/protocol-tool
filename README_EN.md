@@ -84,6 +84,9 @@ node tests/library-rename.test.js
 # v0.23 feature tests (config diff)
 node tests/config-diff.test.js
 
+# v0.29 feature tests (trend chart point readout)
+node tests/trend-readout.test.js
+
 # v0.28 feature tests (recording-list parse-status badges)
 node tests/recording-status.test.js
 
@@ -159,6 +162,7 @@ python3 build.py   # output: dist/protocol-tool.html
 
 ## Versions
 
+- v0.29: Trend chart point readout — hover or click (touch press works too) near the line in section 11 to see the nearest data point's index and value, marked with a vertical guide line and dots on the chart; with two-field comparison both lines' nearest points are shown, moving the pointer away hides the readout, and incoming data refreshes it at the pointer's position (see CHANGELOG.md)
 - v0.28: Recording-list parse-status badges — every frame shows a badge for normal, checksum failure, undefined command, unrecognized input, or another parse error; the title includes status detail and the filter line summarizes all recorded statuses, with per-record caching during recording (see CHANGELOG.md)
 - v0.27: Click a recording frame to parse it alone — every row in the section 4 recording list is clickable (keyboard Enter works too); section 3 shows just that frame's fields with the selected row highlighted and the original frame number and recorded time in the heading; command filtering still selects by original index, binary and ASCII line protocols both work, inspecting neither re-records the frame nor feeds the trend chart, and clicking during replay stops the replay first (see CHANGELOG.md)
 - v0.26: Trend range reference lines — configured min/max bounds on primary and comparison fields appear as dashed lines with values and units; independent/shared scales include both data and bounds, empty series still show their limits, and statistics list the range values (see CHANGELOG.md)

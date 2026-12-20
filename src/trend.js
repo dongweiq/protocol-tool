@@ -148,6 +148,43 @@ function trendComparePaths(primarySeries, compareSeries, width, height, pad, sha
   };
 }
 
+// 数据点读数：按横坐标找离指针最近的已绘点（双字段各自找，序列长度可以不同）。
+// 坐标来自 trendComparePaths 的 points，与数值按下标一一对应；坏坐标/坏数值跳过，不抛错。
+function nearestTrendPoint(series, coords, x) {
+  if (!Number.isFinite(x) || !Array.isArray(coords)) return null;
+  const pts = (series && Array.isArray(series.points)) ? series.points : [];
+  let best = null;
+  for (let i = 0; i < Math.min(pts.length, coords.length); i++) {
+    const coord = coords[i];
+    if (!Number.isFinite(pts[i]) || !Array.isArray(coord) ||
+        !Number.isFinite(coord[0]) || !Number.isFinite(coord[1])) continue;
+    const distance = Math.abs(coord[0] - x);
+    // 距离相等时保留靠前的点，悬停在两点正中间时读数不跳。
+    if (!best || distance < best.distance) {
+      best = { index: i, number: i + 1, value: pts[i], x: coord[0], y: coord[1], distance };
+    }
+  }
+  if (!best) return null;
+  const { distance, ...point } = best;
+  return point;
+}
+
+function trendReadoutAt(primarySeries, primaryCoords, compareSeries, compareCoords, x) {
+  const primary = nearestTrendPoint(primarySeries, primaryCoords, x);
+  const compare = compareSeries == null ? null : nearestTrendPoint(compareSeries, compareCoords, x);
+  return primary || compare ? { primary, compare } : null;
+}
+
+// 读数文案：序号从 1 起（与趋势 CSV 的序号一致），带字段名与单位。
+function trendReadoutText(readout, primaryField, compareField) {
+  if (!readout) return "";
+  const part = (point, field, fallback) => point
+    ? `${(field && (field.name || field.label)) || fallback} 第 ${point.number} 个点：${point.value}${(field && field.unit) || ""}`
+    : "";
+  return [part(readout.primary, primaryField, "主字段"),
+          part(readout.compare, compareField, "对比字段")].filter(Boolean).join("；");
+}
+
 function trendScaleNote(primaryField, compareField) {
   if (!compareField) return "";
   const primaryUnit = (primaryField && primaryField.unit) || "";
@@ -163,5 +200,6 @@ if (typeof module !== "undefined" && module.exports) {
     listNumericFields, createTrend, pushTrend, resetTrend, trendStats, trendToCsv, trendSvgPath,
     resolveCompareField, trendComparePaths, trendScaleNote,
     trendFieldBounds, trendPlotScale, trendReferenceLines,
+    nearestTrendPoint, trendReadoutAt, trendReadoutText,
   };
 }
