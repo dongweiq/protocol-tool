@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>协议解析工具 v0.29 团队版</title>
+<title>协议解析工具 v0.30 团队版</title>
 <style>
   body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; margin: 0; background: #f5f6f8; color: #222; }
   header { background: #1f2733; color: #fff; padding: 12px 16px; font-size: 17px; font-weight: 600; }
@@ -39,7 +39,7 @@
 </style>
 </head>
 <body>
-<header>协议解析工具 <small>v0.29 团队版 · 配置驱动 · 数据只在本机处理</small></header>
+<header>协议解析工具 <small>v0.30 团队版 · 配置驱动 · 数据只在本机处理</small></header>
 <main>
   <section>
     <h3>1. 连接设备（可选，先用模拟或粘贴也能跑通全流程）</h3>
@@ -723,7 +723,7 @@ if (typeof module !== "undefined" && module.exports) {
 // 这是团队版的核心：一处修改定义，三端代码和文档一起重新生成，永远一致。
 
 const CG_TYPE_SIZE = { uint8: 1, int8: 1, uint16: 2, int16: 2, uint32: 4, int32: 4, float32: 4, enum: 1, bits: 1 };
-const TOOL_VERSION = "v0.29";
+const TOOL_VERSION = "v0.30";
 const cgFormatRange = typeof formatFieldRange === "function" ? formatFieldRange : require("./field-range.js").formatFieldRange;
 const cgEvaluateRange = typeof evaluateFieldRange === "function" ? evaluateFieldRange : require("./field-range.js").evaluateFieldRange;
 
@@ -2935,6 +2935,49 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 "use strict";
+
+function summarizeLibraryEntry(item) {
+  function isObject(value) {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+  }
+
+  const entry = isObject(item) ? item : {};
+  const config = isObject(entry.config) ? entry.config : {};
+  const commands = config.commands;
+  let commandCount = 0, fieldCount = 0;
+  if (isObject(commands)) {
+    const prototype = Object.getPrototypeOf(commands);
+    if (prototype === Object.prototype || prototype === null) {
+      for (const command of Object.values(commands)) {
+        commandCount++;
+        if (isObject(command) && Array.isArray(command.fields)) fieldCount += command.fields.length;
+      }
+    }
+  }
+
+  const frame = config.frame;
+  let frameLabel = "帧类型未知";
+  if (isObject(frame)) {
+    if (frame.kind !== "ascii") frameLabel = "二进制帧";
+    else if (frame.mode === "delimited") frameLabel = "ASCII 行协议（分隔符）";
+    else if (frame.mode === "keyvalue") frameLabel = "ASCII 行协议（key=value）";
+    else frameLabel = "ASCII 行协议";
+  }
+  const versionNote = typeof entry.ver === "string" ? entry.ver.trim() : "";
+  return { commandCount, fieldCount, frameLabel, versionNote };
+}
+
+function formatLibrarySummary(item) {
+  const { commandCount, fieldCount, frameLabel, versionNote } = summarizeLibraryEntry(item);
+  const note = versionNote ? `版本备注：${versionNote}` : "无版本备注";
+  return `${frameLabel} · ${commandCount} 个命令 · ${fieldCount} 个字段 · ${note}`;
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = { summarizeLibraryEntry, formatLibrarySummary };
+}
+
+"use strict";
 // 协议配置差异比较（v0.23）：以旧配置 a、新配置 b 为基准，纯函数且不改动入参。
 
 function isPlainObject(value) {
@@ -3891,9 +3934,13 @@ function libRender() {
     row.className = "row";
     row.style.borderTop = "1px dashed #e2e5ea";
     row.style.padding = "6px 0";
-    const label = document.createElement("span");
+    const label = document.createElement("div");
     label.style.flex = "1";
-    label.textContent = `${item.name}　${item.ver || ""}　（${item.savedAt}）`;
+    label.textContent = `${item.name}　（${item.savedAt}）`;
+    const summary = document.createElement("div");
+    summary.className = "lib-summary muted";
+    summary.textContent = formatLibrarySummary(item);
+    label.appendChild(summary);
     const btnUse = document.createElement("button");
     btnUse.textContent = "切换到这份";
     btnUse.addEventListener("click", () => {
