@@ -10,15 +10,15 @@ const html = fs.readFileSync(path.join(__dirname, "..", "dist", "protocol-tool.h
 let failed = 0;
 function check(name, cond) { if (cond) console.log("  ✓ " + name); else { failed++; console.log("  ✗ " + name); } }
 
-check("构建占位符已全部替换", !/__FIELD_RANGE__|__PARSER__|__ASCII__|__CODEGEN__|__ENCODER__|__IMPORTER__|__XLSX__|__VALIDATE__|__CONFIG__|__FRAMING__|__PRESETS__|__RECORDING__|__RECORDING_FILTER__|__RECORDING_INSPECT__|__RECORDING_STATUS__|__REPLAY_SPEED__|__TREND__|__CMDPRESET__|__LIBBACKUP__|__LIBSEARCH__|__LIBSORT__|__LIBRENAME__|__LIBDUPLICATE__|__CONFIG_DIFF__|__PRESET_CONFIGS__/.test(html));
+check("构建占位符已全部替换", !/__FIELD_RANGE__|__PARSER__|__ASCII__|__CODEGEN__|__ENCODER__|__IMPORTER__|__XLSX__|__VALIDATE__|__CONFIG__|__FRAMING__|__PRESETS__|__RECORDING__|__RECORDING_FILTER__|__RECORDING_INSPECT__|__RECORDING_STATUS__|__REPLAY_SPEED__|__TREND__|__CMDPRESET__|__LIBBACKUP__|__LIBSEARCH__|__LIBSORT__|__LIBRENAME__|__LIBDUPLICATE__|__LIBSUMMARY__|__CONFIG_DIFF__|__PRESET_CONFIGS__/.test(html));
 const m = html.match(/<script>([\s\S]*)<\/script>/);
 check("能提取出内联脚本", !!m);
 const tmp = "/tmp/protocol-tool-dist-check.js";
 fs.writeFileSync(tmp, m[1]);
 try { execSync(`node --check ${tmp}`, { stdio: "pipe" }); check("内联脚本语法检查通过（无同名声明冲突）", true); }
 catch (e) { check("内联脚本语法检查通过（无同名声明冲突）：" + e.stderr.toString().split("\n")[0], false); }
-check("页面包含 v0.29 全部功能块", ["btnCsvImport", "btnXlsxImport", "xlsxFile", "btnBuild", "btnSendSerial", "btnSendBle", "sendCmd", "presetList", "btnExportHex", "btnExportJson", "recFile", "btnImportRec", "recCmdFilter", "recFilterStatus", "recInspectStatus", "recList", "parseSection", "replaySpeed", "trendField", "trendField2", "trendWindow", "trendSvg", "trendPath", "trendPath2", "trendDot2", "trendLegend", "trendStats", "trendReadout", "trendReadoutLine", "trendReadoutDot", "trendReadoutDot2", "btnTrendClear", "trendExportCsv", "presetName", "presetCmd", "presetVals", "presetInterval", "btnPresetSave", "cmdPresetList", "presetFile", "btnPresetImport", "presetImportStatus", "btnLibBackupExport", "libBackupFile", "libBackupMode", "btnLibBackupRestore", "libBackupStatus", "libSearch", "libSearchStatus", "libSort", "diffA", "diffB", "btnDiff", "diffResult"].every(id => html.includes(id)));
-check("页面标题已是 v0.29", html.includes("<title>协议解析工具 v0.29"));
+check("页面包含 v0.30 全部功能块", ["btnCsvImport", "btnXlsxImport", "xlsxFile", "btnBuild", "btnSendSerial", "btnSendBle", "sendCmd", "presetList", "btnExportHex", "btnExportJson", "recFile", "btnImportRec", "recCmdFilter", "recFilterStatus", "recInspectStatus", "recList", "parseSection", "replaySpeed", "trendField", "trendField2", "trendWindow", "trendSvg", "trendPath", "trendPath2", "trendDot2", "trendLegend", "trendStats", "trendReadout", "trendReadoutLine", "trendReadoutDot", "trendReadoutDot2", "btnTrendClear", "trendExportCsv", "presetName", "presetCmd", "presetVals", "presetInterval", "btnPresetSave", "cmdPresetList", "presetFile", "btnPresetImport", "presetImportStatus", "btnLibBackupExport", "libBackupFile", "libBackupMode", "btnLibBackupRestore", "libBackupStatus", "libSearch", "libSearchStatus", "libSort", "diffA", "diffB", "btnDiff", "diffResult"].every(id => html.includes(id)));
+check("页面标题已是 v0.30", html.includes("<title>协议解析工具 v0.30"));
 check("页面包含值域判断函数", html.includes("function evaluateFieldRange("));
 check("页面包含值域说明文案", html.includes('数值字段可加 "min"/"max"') && html.includes("解析超限标红提示但不算帧错误"));
 check("页面包含配置对比函数与文案", html.includes("diffConfigs") && html.includes("formatConfigDiff") && html.includes("对比两份配置"));
@@ -26,6 +26,7 @@ check("页面包含协议库按名称搜索函数", html.includes("filterLibrary
 check("页面包含协议库排序函数", html.includes("sortLibrary"));
 check("页面包含协议库条目改名函数与按钮", html.includes("renameLibraryEntry") && html.includes("改名"));
 check("页面包含协议库条目复制函数与按钮", html.includes("duplicateLibraryEntry") && html.includes("复制一份"));
+check("页面包含协议库摘要函数与预览文案", ["function summarizeLibraryEntry", "function formatLibrarySummary", "lib-summary", "summary.textContent = formatLibrarySummary(item)", "无版本备注"].every(text => html.includes(text)));
 check("页面包含排序选择记忆函数", html.includes("loadSortPref") && html.includes("saveSortPref") && html.includes("LIB_SORT_PREF_KEY") && html.includes("protocolToolLibrarySortV1"));
 check("页面包含协议库整库备份函数", html.includes("serializeLibraryBackup") && html.includes("parseLibraryBackup") && html.includes("mergeLibraryBackup") && html.includes("replaceLibraryBackup") && html.includes("backupFileName") && html.includes("LIBRARY_BACKUP_FORMAT"));
 check("页面包含示例库导出/导入函数", html.includes("serializePresetConfig") && html.includes("parseImportedPreset") && html.includes("combinePresets") && html.includes("presetHasDemo") && html.includes("USER_PRESET_KEY"));
