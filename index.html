@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>协议解析工具 v0.30 团队版</title>
+<title>协议解析工具 v0.31 团队版</title>
 <style>
   body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; margin: 0; background: #f5f6f8; color: #222; }
   header { background: #1f2733; color: #fff; padding: 12px 16px; font-size: 17px; font-weight: 600; }
@@ -39,7 +39,7 @@
 </style>
 </head>
 <body>
-<header>协议解析工具 <small>v0.30 团队版 · 配置驱动 · 数据只在本机处理</small></header>
+<header>协议解析工具 <small>v0.31 团队版 · 配置驱动 · 数据只在本机处理</small></header>
 <main>
   <section>
     <h3>1. 连接设备（可选，先用模拟或粘贴也能跑通全流程）</h3>
@@ -84,14 +84,18 @@
       <button id="btnImportRec" class="primary">导入记录文件并回放</button>
     </div>
     <div class="row" style="margin-top:8px;">
-      <select id="recCmdFilter" style="flex:1;min-width:200px;">
+      <select id="recCmdFilter" style="flex:1;min-width:180px;">
         <option value="all">按命令过滤：全部命令</option>
+      </select>
+      <select id="recStatusFilter" style="flex:1;min-width:180px;">
+        <option value="all">按状态过滤：全部状态</option>
+        <option value="abnormal">只看异常</option>
       </select>
       <span id="recFilterStatus" class="status"></span>
       <span id="recInspectStatus" class="status"></span>
     </div>
     <div id="recList"></div>
-    <div class="muted">联调时打开录制，所有收到的帧都会存下来；回去点回放就能重现当时的解析过程，方便复盘和发给别人复现问题。导出的文件（hex 文本每行一帧、JSON 带配置名）可以直接发给同事，对方导入后点回放就能看到同样的解析结果。录制列表太长时可用上面的下拉按命令字过滤，只看某一命令的帧（盯某个寄存器的往返）；过滤只影响列表查看，回放与导出仍是全部帧。点击列表里任意一帧（也可以用键盘选中后按回车），第 3 块会单独解析这一帧并高亮选中行，不用整段回放找帧；单帧查看不会重新录制、不会喂给趋势图，回放中点击会先停下回放。回放速度可选 0.5 / 1 / 2 倍速（1 倍速是原来的每帧 0.5 秒），或按录制时的原始时间间隔回放（没记时间的帧按 0.5 秒、间隔太长最多等 5 秒）；回放中改速度对下一帧立即生效。</div>
+    <div class="muted">联调时打开录制，所有收到的帧都会存下来；回去点回放就能重现当时的解析过程，方便复盘和发给别人复现问题。导出的文件（hex 文本每行一帧、JSON 带配置名）可以直接发给同事，对方导入后点回放就能看到同样的解析结果。录制列表太长时可用上面的下拉按命令字过滤，只看某一命令的帧（盯某个寄存器的往返）；旁边的状态下拉可只看异常帧（校验失败、未定义命令、无法识别、解析异常），也可以只看某一种状态，和命令过滤叠加使用；过滤只影响列表查看，回放与导出仍是全部帧。点击列表里任意一帧（也可以用键盘选中后按回车），第 3 块会单独解析这一帧并高亮选中行，不用整段回放找帧；单帧查看不会重新录制、不会喂给趋势图，回放中点击会先停下回放。回放速度可选 0.5 / 1 / 2 倍速（1 倍速是原来的每帧 0.5 秒），或按录制时的原始时间间隔回放（没记时间的帧按 0.5 秒、间隔太长最多等 5 秒）；回放中改速度对下一帧立即生效。</div>
   </section>
 
   <section>
@@ -723,7 +727,7 @@ if (typeof module !== "undefined" && module.exports) {
 // 这是团队版的核心：一处修改定义，三端代码和文档一起重新生成，永远一致。
 
 const CG_TYPE_SIZE = { uint8: 1, int8: 1, uint16: 2, int16: 2, uint32: 4, int32: 4, float32: 4, enum: 1, bits: 1 };
-const TOOL_VERSION = "v0.30";
+const TOOL_VERSION = "v0.31";
 const cgFormatRange = typeof formatFieldRange === "function" ? formatFieldRange : require("./field-range.js").formatFieldRange;
 const cgEvaluateRange = typeof evaluateFieldRange === "function" ? evaluateFieldRange : require("./field-range.js").evaluateFieldRange;
 
@@ -2123,7 +2127,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 "use strict";
-// 录制列表解析状态（v0.28）：给每一帧标出解析是否正常，方便快速找异常。
+// 录制列表解析状态（v0.28 徽标、v0.31 按状态过滤）：给每一帧标出解析是否正常，方便快速找异常。
 // 纯函数，不改动配置或录制数据；浏览器与 Node 共用。
 
 const RECORDING_STATUS_LABELS = Object.freeze({
@@ -2205,12 +2209,77 @@ function summarizeRecordingStatuses(config, records) {
   return { total, counts, abnormal: total - counts.ok };
 }
 
+// ---------- 按状态过滤（v0.31） ----------
+// 过滤值：all 全部、abnormal 只看异常（非 ok 的四种）、或某一种具体状态。
+const RECORDING_STATUS_FILTER_ALL = "all";
+const RECORDING_STATUS_FILTER_ABNORMAL = "abnormal";
+
+function normalizeRecordingStatusFilter(filter) {
+  if (filter === null || filter === undefined) return RECORDING_STATUS_FILTER_ALL;
+  const wanted = String(filter).trim();
+  if (!wanted || wanted === RECORDING_STATUS_FILTER_ALL) return RECORDING_STATUS_FILTER_ALL;
+  if (wanted === RECORDING_STATUS_FILTER_ABNORMAL) return RECORDING_STATUS_FILTER_ABNORMAL;
+  if (Object.prototype.hasOwnProperty.call(RECORDING_STATUS_LABELS, wanted)) return wanted;
+  throw new Error("未知录制状态过滤：" + filter);
+}
+
+// 状态结果可能是 recordingFrameStatus 的对象，也可能是状态字符串；
+// 缺失/未知一律按 unrecognized 算，免得坏帧在“只看异常”时被藏起来。
+function recordingStatusOfResult(result) {
+  const status = typeof result === "string" ? result : (result && result.status);
+  return Object.prototype.hasOwnProperty.call(RECORDING_STATUS_LABELS, status) ? status : "unrecognized";
+}
+
+function isAbnormalRecordingStatus(result) {
+  return recordingStatusOfResult(result) !== "ok";
+}
+
+// 对已标注条目（命令过滤的输出等）按状态再过滤，保持原顺序与原下标，不改动条目：
+// statusOf(item) 返回状态对象或字符串，页面传缓存版、测试传 recordingFrameStatus。
+function filterRecordingItemsByStatus(items, filter, statusOf) {
+  if (!Array.isArray(items)) throw new Error("录制条目不是一个数组，无法按状态过滤");
+  const wanted = normalizeRecordingStatusFilter(filter);
+  if (wanted === RECORDING_STATUS_FILTER_ALL) return [...items];
+  if (typeof statusOf !== "function") throw new Error("按状态过滤需要提供状态判定函数");
+  return items.filter((item) => {
+    const status = recordingStatusOfResult(statusOf(item));
+    return wanted === RECORDING_STATUS_FILTER_ABNORMAL ? status !== "ok" : status === wanted;
+  });
+}
+
+// 状态下拉选项（带帧数）：全部状态、只看异常、正常，再加实际出现过的异常类别；
+// counts 缺项/坏值按 0 算，选项顺序固定，页面与测试共用。
+function listRecordingStatusFilterOptions(counts) {
+  const safe = {};
+  for (const key of Object.keys(RECORDING_STATUS_LABELS)) {
+    const n = counts && counts[key];
+    safe[key] = Number.isInteger(n) && n > 0 ? n : 0;
+  }
+  const total = Object.values(safe).reduce((a, b) => a + b, 0);
+  const options = [
+    { value: RECORDING_STATUS_FILTER_ALL, label: "按状态过滤：全部状态", count: total },
+    { value: RECORDING_STATUS_FILTER_ABNORMAL, label: "只看异常", count: total - safe.ok },
+    { value: "ok", label: RECORDING_STATUS_LABELS.ok, count: safe.ok },
+  ];
+  for (const key of ["checksum", "undefined-command", "unrecognized", "error"]) {
+    if (safe[key] > 0) options.push({ value: key, label: RECORDING_STATUS_LABELS[key], count: safe[key] });
+  }
+  return options;
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     RECORDING_STATUS_LABELS,
+    RECORDING_STATUS_FILTER_ALL,
+    RECORDING_STATUS_FILTER_ABNORMAL,
     recordingFrameStatus,
     recordingStatusLabel,
     summarizeRecordingStatuses,
+    normalizeRecordingStatusFilter,
+    recordingStatusOfResult,
+    isAbnormalRecordingStatus,
+    filterRecordingItemsByStatus,
+    listRecordingStatusFilterOptions,
   };
 }
 
@@ -3579,13 +3648,16 @@ function cachedRecordingStatus(record) {
   recordingStatusCache.set(record, { config, status });
   return status;
 }
-function recordingStatusSummaryText() {
-  if (!recorded.length) return "";
+function recordingStatusCounts() {
   const counts = { ok: 0, checksum: 0, "undefined-command": 0, unrecognized: 0, error: 0 };
   for (const record of recorded) {
     const status = cachedRecordingStatus(record).status;
     counts[status] = (counts[status] || 0) + 1;
   }
+  return counts;
+}
+function recordingStatusSummaryText(counts) {
+  if (!recorded.length) return "";
   const abnormal = [
     ["checksum", "校验失败"],
     ["undefined-command", "未定义命令"],
@@ -3613,9 +3685,23 @@ function renderRecordingList() {
     sel.appendChild(opt);
   }
   sel.value = [...sel.options].some(o => o.value === prev) ? prev : RECORDING_FILTER_ALL;
-  const filtered = filterRecordingsByCommand(config, recorded, sel.value);
+  const counts = recordingStatusCounts();
+  const statusSel = $("recStatusFilter");
+  const prevStatus = statusSel.value || RECORDING_STATUS_FILTER_ALL;
+  statusSel.innerHTML = "";
+  for (const o of listRecordingStatusFilterOptions(counts)) {
+    const opt = document.createElement("option");
+    opt.value = o.value;
+    opt.textContent = `${o.label}（${o.count} 帧）`;
+    statusSel.appendChild(opt);
+  }
+  statusSel.value = [...statusSel.options].some(o => o.value === prevStatus) ? prevStatus : RECORDING_STATUS_FILTER_ALL;
+  const filtered = filterRecordingItemsByStatus(
+    filterRecordingsByCommand(config, recorded, sel.value),
+    statusSel.value,
+    (item) => cachedRecordingStatus(item.record));
   $("recFilterStatus").textContent = recorded.length
-    ? `显示 ${filtered.length} / ${recorded.length} 帧${filtered.length > 200 ? "（列表只渲染最近 200 帧）" : ""}${recordingStatusSummaryText()}`
+    ? `显示 ${filtered.length} / ${recorded.length} 帧${filtered.length > 200 ? "（列表只渲染最近 200 帧）" : ""}${recordingStatusSummaryText(counts)}`
     : "";
   selectedRecordingIndex = normalizeSelectedRecordingIndex(recorded, selectedRecordingIndex);
   if (selectedRecordingIndex === null) $("recInspectStatus").textContent = "";
@@ -3626,7 +3712,10 @@ function renderRecordingList() {
     return;
   }
   if (!filtered.length) {
-    list.innerHTML = '<div class="muted">没有符合该命令的帧，换一个命令或选“全部命令”。</div>';
+    const statusValue = $("recStatusFilter").value;
+    list.innerHTML = statusValue === RECORDING_STATUS_FILTER_ABNORMAL && counts.ok === recorded.length
+      ? '<div class="muted">没有异常帧，全部正常。切回“全部状态”可看全部帧。</div>'
+      : '<div class="muted">没有符合当前命令与状态过滤的帧，换一个命令/状态，或选“全部命令 / 全部状态”。</div>';
     return;
   }
   const ascii = isAsciiConfig(config);
@@ -3648,6 +3737,7 @@ function renderRecordingList() {
   }
 }
 $("recCmdFilter").addEventListener("change", renderRecordingList);
+$("recStatusFilter").addEventListener("change", renderRecordingList);
 renderRecordingList();
 
 // ---------- 录制导出 / 导入 ----------
