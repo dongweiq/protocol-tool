@@ -84,6 +84,9 @@ node tests/library-rename.test.js
 # v0.23 feature tests (config diff)
 node tests/config-diff.test.js
 
+# v0.31 feature tests (filter recordings by parse status)
+node tests/recording-status-filter.test.js
+
 # v0.30 feature tests (protocol library entry summaries)
 node tests/library-summary.test.js
 
@@ -165,6 +168,7 @@ python3 build.py   # output: dist/protocol-tool.html
 
 ## Versions
 
+- v0.31: Filter recordings by parse status — section 4 gains a status dropdown next to the command dropdown: show only abnormal frames (checksum failure, undefined command, unrecognized, parse error), only normal frames, or one specific status, with frame counts, combined with the command filter; when everything is normal, "abnormal only" says so explicitly, and filtering only affects viewing — replay and export still cover all frames (see CHANGELOG.md)
 - v0.30: Protocol library entry summaries — compare configurations before loading them. Section 7 shows the frame type, command and field counts, and version note below each entry's name and save time (see CHANGELOG.md).
 - v0.29: Trend chart point readout — hover or click (touch press works too) near the line in section 11 to see the nearest data point's index and value, marked with a vertical guide line and dots on the chart; with two-field comparison both lines' nearest points are shown, moving the pointer away hides the readout, and incoming data refreshes it at the pointer's position (see CHANGELOG.md)
 - v0.28: Recording-list parse-status badges — every frame shows a badge for normal, checksum failure, undefined command, unrecognized input, or another parse error; the title includes status detail and the filter line summarizes all recorded statuses, with per-record caching during recording (see CHANGELOG.md)

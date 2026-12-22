@@ -1,5 +1,5 @@
 "use strict";
-// 录制列表解析状态（v0.28）：给每一帧标出解析是否正常，方便快速找异常。
+// 录制列表解析状态（v0.28 徽标、v0.31 按状态过滤）：给每一帧标出解析是否正常，方便快速找异常。
 // 纯函数，不改动配置或录制数据；浏览器与 Node 共用。
 
 const RECORDING_STATUS_LABELS = Object.freeze({
@@ -81,11 +81,76 @@ function summarizeRecordingStatuses(config, records) {
   return { total, counts, abnormal: total - counts.ok };
 }
 
+// ---------- 按状态过滤（v0.31） ----------
+// 过滤值：all 全部、abnormal 只看异常（非 ok 的四种）、或某一种具体状态。
+const RECORDING_STATUS_FILTER_ALL = "all";
+const RECORDING_STATUS_FILTER_ABNORMAL = "abnormal";
+
+function normalizeRecordingStatusFilter(filter) {
+  if (filter === null || filter === undefined) return RECORDING_STATUS_FILTER_ALL;
+  const wanted = String(filter).trim();
+  if (!wanted || wanted === RECORDING_STATUS_FILTER_ALL) return RECORDING_STATUS_FILTER_ALL;
+  if (wanted === RECORDING_STATUS_FILTER_ABNORMAL) return RECORDING_STATUS_FILTER_ABNORMAL;
+  if (Object.prototype.hasOwnProperty.call(RECORDING_STATUS_LABELS, wanted)) return wanted;
+  throw new Error("未知录制状态过滤：" + filter);
+}
+
+// 状态结果可能是 recordingFrameStatus 的对象，也可能是状态字符串；
+// 缺失/未知一律按 unrecognized 算，免得坏帧在“只看异常”时被藏起来。
+function recordingStatusOfResult(result) {
+  const status = typeof result === "string" ? result : (result && result.status);
+  return Object.prototype.hasOwnProperty.call(RECORDING_STATUS_LABELS, status) ? status : "unrecognized";
+}
+
+function isAbnormalRecordingStatus(result) {
+  return recordingStatusOfResult(result) !== "ok";
+}
+
+// 对已标注条目（命令过滤的输出等）按状态再过滤，保持原顺序与原下标，不改动条目：
+// statusOf(item) 返回状态对象或字符串，页面传缓存版、测试传 recordingFrameStatus。
+function filterRecordingItemsByStatus(items, filter, statusOf) {
+  if (!Array.isArray(items)) throw new Error("录制条目不是一个数组，无法按状态过滤");
+  const wanted = normalizeRecordingStatusFilter(filter);
+  if (wanted === RECORDING_STATUS_FILTER_ALL) return [...items];
+  if (typeof statusOf !== "function") throw new Error("按状态过滤需要提供状态判定函数");
+  return items.filter((item) => {
+    const status = recordingStatusOfResult(statusOf(item));
+    return wanted === RECORDING_STATUS_FILTER_ABNORMAL ? status !== "ok" : status === wanted;
+  });
+}
+
+// 状态下拉选项（带帧数）：全部状态、只看异常、正常，再加实际出现过的异常类别；
+// counts 缺项/坏值按 0 算，选项顺序固定，页面与测试共用。
+function listRecordingStatusFilterOptions(counts) {
+  const safe = {};
+  for (const key of Object.keys(RECORDING_STATUS_LABELS)) {
+    const n = counts && counts[key];
+    safe[key] = Number.isInteger(n) && n > 0 ? n : 0;
+  }
+  const total = Object.values(safe).reduce((a, b) => a + b, 0);
+  const options = [
+    { value: RECORDING_STATUS_FILTER_ALL, label: "按状态过滤：全部状态", count: total },
+    { value: RECORDING_STATUS_FILTER_ABNORMAL, label: "只看异常", count: total - safe.ok },
+    { value: "ok", label: RECORDING_STATUS_LABELS.ok, count: safe.ok },
+  ];
+  for (const key of ["checksum", "undefined-command", "unrecognized", "error"]) {
+    if (safe[key] > 0) options.push({ value: key, label: RECORDING_STATUS_LABELS[key], count: safe[key] });
+  }
+  return options;
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     RECORDING_STATUS_LABELS,
+    RECORDING_STATUS_FILTER_ALL,
+    RECORDING_STATUS_FILTER_ABNORMAL,
     recordingFrameStatus,
     recordingStatusLabel,
     summarizeRecordingStatuses,
+    normalizeRecordingStatusFilter,
+    recordingStatusOfResult,
+    isAbnormalRecordingStatus,
+    filterRecordingItemsByStatus,
+    listRecordingStatusFilterOptions,
   };
 }
