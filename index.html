@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>协议解析工具 v0.31 团队版</title>
+<title>协议解析工具 v0.32 团队版</title>
 <style>
   body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; margin: 0; background: #f5f6f8; color: #222; }
   header { background: #1f2733; color: #fff; padding: 12px 16px; font-size: 17px; font-weight: 600; }
@@ -39,7 +39,7 @@
 </style>
 </head>
 <body>
-<header>协议解析工具 <small>v0.31 团队版 · 配置驱动 · 数据只在本机处理</small></header>
+<header>协议解析工具 <small>v0.32 团队版 · 配置驱动 · 数据只在本机处理</small></header>
 <main>
   <section>
     <h3>1. 连接设备（可选，先用模拟或粘贴也能跑通全流程）</h3>
@@ -198,7 +198,7 @@
 
   <section>
     <h3>11. 数值字段趋势（可选第二个字段同图对比，调传感器时直接看变化是否同步）</h3>
-    <div class="muted">字段配了 min/max 时会画值域上下限虚线，尚未收到数据也能查看。鼠标悬停或点击折线附近，可读出最近数据点的序号与数值（双字段时两条线都显示）。</div>
+    <div class="muted">字段配了 min/max 时会画值域上下限虚线，尚未收到数据也能查看；超出值域的数据点会在折线上标成红点，统计区也会报超限点个数。鼠标悬停或点击折线附近，可读出最近数据点的序号与数值（双字段时两条线都显示）。</div>
     <div class="row">
       <select id="trendField" style="flex:2;min-width:180px;"></select>
       <select id="trendField2" style="flex:2;min-width:180px;"></select>
@@ -221,8 +221,10 @@
       <text id="trendRef2MaxLabel" x="590" text-anchor="end" font-size="10" fill="#ea580c" style="display:none;"></text>
       <path id="trendPath" d="" fill="none" stroke="#2563eb" stroke-width="2"></path>
       <circle id="trendDot" r="4" fill="#2563eb" style="display:none;"></circle>
+      <g id="trendOutDots"></g>
       <path id="trendPath2" d="" fill="none" stroke="#ea580c" stroke-width="2"></path>
       <circle id="trendDot2" r="4" fill="#ea580c" style="display:none;"></circle>
+      <g id="trendOutDots2"></g>
       <line id="trendReadoutLine" y1="0" y2="120" stroke="#94a3b8" stroke-dasharray="3 3" style="display:none;"></line>
       <circle id="trendReadoutDot" r="5" fill="#2563eb" stroke="#fff" stroke-width="2" style="display:none;"></circle>
       <circle id="trendReadoutDot2" r="5" fill="#ea580c" stroke="#fff" stroke-width="2" style="display:none;"></circle>
@@ -727,7 +729,7 @@ if (typeof module !== "undefined" && module.exports) {
 // 这是团队版的核心：一处修改定义，三端代码和文档一起重新生成，永远一致。
 
 const CG_TYPE_SIZE = { uint8: 1, int8: 1, uint16: 2, int16: 2, uint32: 4, int32: 4, float32: 4, enum: 1, bits: 1 };
-const TOOL_VERSION = "v0.31";
+const TOOL_VERSION = "v0.32";
 const cgFormatRange = typeof formatFieldRange === "function" ? formatFieldRange : require("./field-range.js").formatFieldRange;
 const cgEvaluateRange = typeof evaluateFieldRange === "function" ? evaluateFieldRange : require("./field-range.js").evaluateFieldRange;
 
@@ -2478,6 +2480,30 @@ function resolveCompareField(primaryKey, compareKey) {
   return typeof compareKey === "string" && compareKey.length > 0 && compareKey !== primaryKey ? compareKey : "";
 }
 
+// 超限判定与字段值域一致：物理值严格小于下限或严格大于上限才算超限，恰好等于界不算。
+// 无有效界、数值非有限时返回 null，不抛错。
+function trendOutOfRangeKind(value, field) {
+  if (!Number.isFinite(value)) return null;
+  const bounds = trendFieldBounds(field);
+  if (bounds.min !== null && value < bounds.min) return "below-min";
+  if (bounds.max !== null && value > bounds.max) return "above-max";
+  return null;
+}
+
+// 把超限点与已绘坐标配对，页面据此在折线上标红点；坏坐标/坏数值跳过，不改动入参。
+function trendOutOfRangePoints(series, coords, field) {
+  const pts = (series && Array.isArray(series.points)) ? series.points : [];
+  if (!Array.isArray(coords)) return [];
+  const out = [];
+  for (let i = 0; i < Math.min(pts.length, coords.length); i++) {
+    const kind = trendOutOfRangeKind(pts[i], field);
+    const coord = coords[i];
+    if (!kind || !Array.isArray(coord) || !Number.isFinite(coord[0]) || !Number.isFinite(coord[1])) continue;
+    out.push({ index: i, number: i + 1, value: pts[i], x: coord[0], y: coord[1], kind });
+  }
+  return out;
+}
+
 function trendComparePaths(primarySeries, compareSeries, width, height, pad, sharedScale, opts = {}) {
   const primaryStats = trendStats(primarySeries);
   const compareStats = compareSeries == null ? null : trendStats(compareSeries);
@@ -2490,16 +2516,21 @@ function trendComparePaths(primarySeries, compareSeries, width, height, pad, sha
   } : null;
   const scale1 = sharedScale ? combinedScale : primaryScale;
   const scale2 = sharedScale ? combinedScale : compareScale;
+  const primaryPath = trendSvgPathWithScale(primarySeries, width, height, pad, scale1);
+  const comparePath = compareStats === null ? null
+    : trendSvgPathWithScale(compareSeries, width, height, pad, scale2);
   return {
     primary: {
-      ...trendSvgPathWithScale(primarySeries, width, height, pad, scale1),
+      ...primaryPath,
       stats: primaryStats,
       referenceLines: trendReferenceLines(opts.primaryField, scale1, height, pad),
+      outOfRangePoints: trendOutOfRangePoints(primarySeries, primaryPath.points, opts.primaryField),
     },
     compare: compareStats === null ? null : {
-      ...trendSvgPathWithScale(compareSeries, width, height, pad, scale2),
+      ...comparePath,
       stats: compareStats,
       referenceLines: trendReferenceLines(opts.compareField, scale2, height, pad),
+      outOfRangePoints: trendOutOfRangePoints(compareSeries, comparePath.points, opts.compareField),
     },
   };
 }
@@ -2534,9 +2565,12 @@ function trendReadoutAt(primarySeries, primaryCoords, compareSeries, compareCoor
 // 读数文案：序号从 1 起（与趋势 CSV 的序号一致），带字段名与单位。
 function trendReadoutText(readout, primaryField, compareField) {
   if (!readout) return "";
-  const part = (point, field, fallback) => point
-    ? `${(field && (field.name || field.label)) || fallback} 第 ${point.number} 个点：${point.value}${(field && field.unit) || ""}`
-    : "";
+  const part = (point, field, fallback) => {
+    if (!point) return "";
+    const kind = trendOutOfRangeKind(point.value, field);
+    const mark = kind === "above-max" ? "（高于上限）" : kind === "below-min" ? "（低于下限）" : "";
+    return `${(field && (field.name || field.label)) || fallback} 第 ${point.number} 个点：${point.value}${(field && field.unit) || ""}${mark}`;
+  };
   return [part(readout.primary, primaryField, "主字段"),
           part(readout.compare, compareField, "对比字段")].filter(Boolean).join("；");
 }
@@ -2556,6 +2590,7 @@ if (typeof module !== "undefined" && module.exports) {
     listNumericFields, createTrend, pushTrend, resetTrend, trendStats, trendToCsv, trendSvgPath,
     resolveCompareField, trendComparePaths, trendScaleNote,
     trendFieldBounds, trendPlotScale, trendReferenceLines,
+    trendOutOfRangeKind, trendOutOfRangePoints,
     nearestTrendPoint, trendReadoutAt, trendReadoutText,
   };
 }
@@ -4336,6 +4371,19 @@ function drawTrend() {
       dot.setAttribute("cx", x); dot.setAttribute("cy", y);
       dot.style.display = "";
     } else dot.style.display = "none";
+    // 超限点标红：主/对比两条线都标，红点带白描边压在折线上，悬停读数也会注明高于上限/低于下限。
+    const outGroup = $("trendOutDots" + suffix);
+    outGroup.innerHTML = "";
+    for (const point of (result ? result.outOfRangePoints : [])) {
+      const mark = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      mark.setAttribute("cx", point.x); mark.setAttribute("cy", point.y);
+      mark.setAttribute("r", "4.5"); mark.setAttribute("fill", "#dc2626");
+      mark.setAttribute("stroke", "#fff"); mark.setAttribute("stroke-width", "1.5");
+      const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
+      title.textContent = `第 ${point.number} 个点 ${point.value}${field ? field.unit : ""}，${point.kind === "above-max" ? "高于上限" : "低于下限"}`;
+      mark.appendChild(title);
+      outGroup.appendChild(mark);
+    }
   }
   const legend = $("trendLegend");
   legend.textContent = "";
@@ -4349,18 +4397,19 @@ function drawTrend() {
     item.appendChild(document.createTextNode(field.label));
     legend.appendChild(item);
   }
-  const statsText = (stats, field, emptyText) => {
+  const statsText = (stats, field, emptyText, outCount) => {
     const unit = field ? field.unit : "";
     const bounds = trendFieldBounds(field);
     const limits = ["min", "max"].filter(kind => bounds[kind] !== null)
       .map(kind => `${kind === "min" ? "下限" : "上限"} ${bounds[kind]}${unit}`);
     const text = stats.count === 0 ? (emptyText || "暂无数据")
       : `当前 ${stats.current}${unit}　最小 ${stats.min}${unit}　最大 ${stats.max}${unit}　（已收 ${stats.count} 帧）`;
-    return text + (limits.length ? `；虚线为值域上下限：${limits.join("，")}` : "");
+    return text + (limits.length ? `；虚线为值域上下限：${limits.join("，")}` : "")
+      + (outCount ? `；超限 ${outCount} 个点（红点）` : "");
   };
   $("trendStats").textContent = compareField
-    ? `${primaryField.label}：${statsText(paths.primary.stats, primaryField)}\n${compareField.label}：${statsText(paths.compare.stats, compareField)}\n${trendScaleNote(primaryField, compareField)}`
-    : statsText(paths.primary.stats, primaryField, "暂无数据：选一个数值字段，收到帧后这里会画最近 N 帧的折线");
+    ? `${primaryField.label}：${statsText(paths.primary.stats, primaryField, "", paths.primary.outOfRangePoints.length)}\n${compareField.label}：${statsText(paths.compare.stats, compareField, "", paths.compare.outOfRangePoints.length)}\n${trendScaleNote(primaryField, compareField)}`
+    : statsText(paths.primary.stats, primaryField, "暂无数据：选一个数值字段，收到帧后这里会画最近 N 帧的折线", paths.primary.outOfRangePoints.length);
   // 指针还停在图上时按原横坐标刷新读数（窗口滑动后序号/数值跟着变）；没数据了就收起。
   if (trendReadoutX !== null) showTrendReadout(trendReadoutX);
 }
