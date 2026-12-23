@@ -122,6 +122,30 @@ function resolveCompareField(primaryKey, compareKey) {
   return typeof compareKey === "string" && compareKey.length > 0 && compareKey !== primaryKey ? compareKey : "";
 }
 
+// 超限判定与字段值域一致：物理值严格小于下限或严格大于上限才算超限，恰好等于界不算。
+// 无有效界、数值非有限时返回 null，不抛错。
+function trendOutOfRangeKind(value, field) {
+  if (!Number.isFinite(value)) return null;
+  const bounds = trendFieldBounds(field);
+  if (bounds.min !== null && value < bounds.min) return "below-min";
+  if (bounds.max !== null && value > bounds.max) return "above-max";
+  return null;
+}
+
+// 把超限点与已绘坐标配对，页面据此在折线上标红点；坏坐标/坏数值跳过，不改动入参。
+function trendOutOfRangePoints(series, coords, field) {
+  const pts = (series && Array.isArray(series.points)) ? series.points : [];
+  if (!Array.isArray(coords)) return [];
+  const out = [];
+  for (let i = 0; i < Math.min(pts.length, coords.length); i++) {
+    const kind = trendOutOfRangeKind(pts[i], field);
+    const coord = coords[i];
+    if (!kind || !Array.isArray(coord) || !Number.isFinite(coord[0]) || !Number.isFinite(coord[1])) continue;
+    out.push({ index: i, number: i + 1, value: pts[i], x: coord[0], y: coord[1], kind });
+  }
+  return out;
+}
+
 function trendComparePaths(primarySeries, compareSeries, width, height, pad, sharedScale, opts = {}) {
   const primaryStats = trendStats(primarySeries);
   const compareStats = compareSeries == null ? null : trendStats(compareSeries);
@@ -134,16 +158,21 @@ function trendComparePaths(primarySeries, compareSeries, width, height, pad, sha
   } : null;
   const scale1 = sharedScale ? combinedScale : primaryScale;
   const scale2 = sharedScale ? combinedScale : compareScale;
+  const primaryPath = trendSvgPathWithScale(primarySeries, width, height, pad, scale1);
+  const comparePath = compareStats === null ? null
+    : trendSvgPathWithScale(compareSeries, width, height, pad, scale2);
   return {
     primary: {
-      ...trendSvgPathWithScale(primarySeries, width, height, pad, scale1),
+      ...primaryPath,
       stats: primaryStats,
       referenceLines: trendReferenceLines(opts.primaryField, scale1, height, pad),
+      outOfRangePoints: trendOutOfRangePoints(primarySeries, primaryPath.points, opts.primaryField),
     },
     compare: compareStats === null ? null : {
-      ...trendSvgPathWithScale(compareSeries, width, height, pad, scale2),
+      ...comparePath,
       stats: compareStats,
       referenceLines: trendReferenceLines(opts.compareField, scale2, height, pad),
+      outOfRangePoints: trendOutOfRangePoints(compareSeries, comparePath.points, opts.compareField),
     },
   };
 }
@@ -178,9 +207,12 @@ function trendReadoutAt(primarySeries, primaryCoords, compareSeries, compareCoor
 // 读数文案：序号从 1 起（与趋势 CSV 的序号一致），带字段名与单位。
 function trendReadoutText(readout, primaryField, compareField) {
   if (!readout) return "";
-  const part = (point, field, fallback) => point
-    ? `${(field && (field.name || field.label)) || fallback} 第 ${point.number} 个点：${point.value}${(field && field.unit) || ""}`
-    : "";
+  const part = (point, field, fallback) => {
+    if (!point) return "";
+    const kind = trendOutOfRangeKind(point.value, field);
+    const mark = kind === "above-max" ? "（高于上限）" : kind === "below-min" ? "（低于下限）" : "";
+    return `${(field && (field.name || field.label)) || fallback} 第 ${point.number} 个点：${point.value}${(field && field.unit) || ""}${mark}`;
+  };
   return [part(readout.primary, primaryField, "主字段"),
           part(readout.compare, compareField, "对比字段")].filter(Boolean).join("；");
 }
@@ -200,6 +232,7 @@ if (typeof module !== "undefined" && module.exports) {
     listNumericFields, createTrend, pushTrend, resetTrend, trendStats, trendToCsv, trendSvgPath,
     resolveCompareField, trendComparePaths, trendScaleNote,
     trendFieldBounds, trendPlotScale, trendReferenceLines,
+    trendOutOfRangeKind, trendOutOfRangePoints,
     nearestTrendPoint, trendReadoutAt, trendReadoutText,
   };
 }
