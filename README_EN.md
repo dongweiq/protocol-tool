@@ -84,6 +84,9 @@ node tests/library-rename.test.js
 # v0.23 feature tests (config diff)
 node tests/config-diff.test.js
 
+# v0.33 feature tests (one-click anomaly export)
+node tests/anomaly-export.test.js
+
 # v0.32 feature tests (trend chart out-of-range point markers)
 node tests/trend-out-of-range.test.js
 
@@ -171,6 +174,7 @@ python3 build.py   # output: dist/protocol-tool.html
 
 ## Versions
 
+- v0.33: One-click anomaly export — export only abnormal frames from the full recording as hex or JSON, regardless of command and status filters. Import the file directly for replay (see CHANGELOG.md)
 - v0.32: Trend chart out-of-range markers — when a field has min/max configured, data points outside the range are marked as red dots on the line (both primary and comparison fields; values exactly on a bound are in range), the stats line reports how many points are out of range, and the hover readout says whether a point is above the max or below the min (see CHANGELOG.md)
 - v0.31: Filter recordings by parse status — section 4 gains a status dropdown next to the command dropdown: show only abnormal frames (checksum failure, undefined command, unrecognized, parse error), only normal frames, or one specific status, with frame counts, combined with the command filter; when everything is normal, "abnormal only" says so explicitly, and filtering only affects viewing — replay and export still cover all frames (see CHANGELOG.md)
 - v0.30: Protocol library entry summaries — compare configurations before loading them. Section 7 shows the frame type, command and field counts, and version note below each entry's name and save time (see CHANGELOG.md).

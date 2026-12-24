@@ -87,6 +87,9 @@ node tests/library-rename.test.js
 # v0.23 新功能测试（配置对比 diff）
 node tests/config-diff.test.js
 
+# v0.33 新功能测试（异常帧一键导出）
+node tests/anomaly-export.test.js
+
 # v0.32 新功能测试（趋势图超限点标记）
 node tests/trend-out-of-range.test.js
 
@@ -174,6 +177,7 @@ python3 build.py   # 产物在 dist/protocol-tool.html
 
 ## 版本
 
+- v0.33：异常帧一键导出——从整段录制中只导出异常帧（hex 或 JSON），不受命令和状态过滤影响，文件可直接导入回放（详见 CHANGELOG.md）
 - v0.32：趋势图超限点标记——字段配了 min/max 时，超出值域的数据点在折线上标成红点（主字段与对比字段都标，恰好等于界不算超限），统计区报超限点个数，悬停读数注明高于上限/低于下限（详见 CHANGELOG.md）
 - v0.31：录制列表按状态过滤——第 4 块命令下拉旁新增状态下拉，可只看异常帧（校验失败、未定义命令、无法识别、解析异常），也可只看正常或某一种状态，选项带帧数并与命令过滤叠加；全部正常时选“只看异常”会明确提示没有异常帧，过滤只影响列表查看，回放与导出仍是全部帧（详见 CHANGELOG.md）
 - v0.30：协议库条目摘要预览——第 7 块在名称和保存时间下方显示帧类型、命令数、字段数与版本备注，切换前即可比较各份配置（详见 CHANGELOG.md）

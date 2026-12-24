@@ -5,7 +5,8 @@ const { execSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 
-execSync("python3 build.py", { cwd: path.join(__dirname, ".."), stdio: "pipe" });
+const stdio = ["ignore", "pipe", "pipe"];
+execSync("python3 build.py", { cwd: path.join(__dirname, ".."), stdio });
 const html = fs.readFileSync(path.join(__dirname, "..", "dist", "protocol-tool.html"), "utf-8");
 let failed = 0;
 function check(name, cond) { if (cond) console.log("  ✓ " + name); else { failed++; console.log("  ✗ " + name); } }
@@ -15,10 +16,11 @@ const m = html.match(/<script>([\s\S]*)<\/script>/);
 check("能提取出内联脚本", !!m);
 const tmp = "/tmp/protocol-tool-dist-check.js";
 fs.writeFileSync(tmp, m[1]);
-try { execSync(`node --check ${tmp}`, { stdio: "pipe" }); check("内联脚本语法检查通过（无同名声明冲突）", true); }
+try { execSync(`node --check ${tmp}`, { stdio }); check("内联脚本语法检查通过（无同名声明冲突）", true); }
 catch (e) { check("内联脚本语法检查通过（无同名声明冲突）：" + e.stderr.toString().split("\n")[0], false); }
-check("页面包含 v0.32 全部功能块", ["btnCsvImport", "btnXlsxImport", "xlsxFile", "btnBuild", "btnSendSerial", "btnSendBle", "sendCmd", "presetList", "btnExportHex", "btnExportJson", "recFile", "btnImportRec", "recCmdFilter", "recStatusFilter", "recFilterStatus", "recInspectStatus", "recList", "parseSection", "replaySpeed", "trendField", "trendField2", "trendWindow", "trendSvg", "trendPath", "trendPath2", "trendDot2", "trendLegend", "trendStats", "trendReadout", "trendReadoutLine", "trendReadoutDot", "trendReadoutDot2", "trendOutDots", "trendOutDots2", "btnTrendClear", "trendExportCsv", "presetName", "presetCmd", "presetVals", "presetInterval", "btnPresetSave", "cmdPresetList", "presetFile", "btnPresetImport", "presetImportStatus", "btnLibBackupExport", "libBackupFile", "libBackupMode", "btnLibBackupRestore", "libBackupStatus", "libSearch", "libSearchStatus", "libSort", "diffA", "diffB", "btnDiff", "diffResult"].every(id => html.includes(id)));
-check("页面标题已是 v0.32", html.includes("<title>协议解析工具 v0.32"));
+check("页面包含 v0.33 全部功能块", ["btnCsvImport", "btnXlsxImport", "xlsxFile", "btnBuild", "btnSendSerial", "btnSendBle", "sendCmd", "presetList", "btnExportHex", "btnExportJson", "btnExportAnomalyHex", "btnExportAnomalyJson", "recFile", "btnImportRec", "recCmdFilter", "recStatusFilter", "recFilterStatus", "recInspectStatus", "recList", "parseSection", "replaySpeed", "trendField", "trendField2", "trendWindow", "trendSvg", "trendPath", "trendPath2", "trendDot2", "trendLegend", "trendStats", "trendReadout", "trendReadoutLine", "trendReadoutDot", "trendReadoutDot2", "trendOutDots", "trendOutDots2", "btnTrendClear", "trendExportCsv", "presetName", "presetCmd", "presetVals", "presetInterval", "btnPresetSave", "cmdPresetList", "presetFile", "btnPresetImport", "presetImportStatus", "btnLibBackupExport", "libBackupFile", "libBackupMode", "btnLibBackupRestore", "libBackupStatus", "libSearch", "libSearchStatus", "libSort", "diffA", "diffB", "btnDiff", "diffResult"].every(id => html.includes(id)));
+check("页面标题与页眉已是 v0.33", html.includes("<title>协议解析工具 v0.33") && html.includes("<header>协议解析工具 <small>v0.33"));
+check("页面包含异常帧导出函数、按钮及空状态", ["function filterAnomalyRecords(", "导出异常帧（hex）", "导出异常帧（JSON）", "没有异常帧可导出", "-anomalies"].every(text => html.includes(text)));
 check("页面包含值域判断函数", html.includes("function evaluateFieldRange("));
 check("页面包含值域说明文案", html.includes('数值字段可加 "min"/"max"') && html.includes("解析超限标红提示但不算帧错误"));
 check("页面包含配置对比函数与文案", html.includes("diffConfigs") && html.includes("formatConfigDiff") && html.includes("对比两份配置"));

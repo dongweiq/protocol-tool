@@ -11,6 +11,16 @@
 const RECORDING_FORMAT = "protocol-tool-recording";
 const RECORDING_VERSION = 1;
 
+function filterAnomalyRecords(records, config) {
+  // 单文件成品里 recording-status.js 排在本文件之后，加载时还不存在，
+  // 必须在调用时再解析，不能在文件顶部求值。
+  const api = typeof filterRecordingItemsByStatus === "function"
+    ? { filterRecordingItemsByStatus, recordingFrameStatus }
+    : require("./recording-status.js");
+  return api.filterRecordingItemsByStatus(records, "abnormal",
+    record => api.recordingFrameStatus(config, record && record.bytes));
+}
+
 function recordingBytesToHex(bytes) {
   return bytes.map(b => b.toString(16).toUpperCase().padStart(2, "0")).join(" ");
 }
@@ -131,6 +141,6 @@ function parseRecording(text) {
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     RECORDING_FORMAT, RECORDING_VERSION,
-    validateRecords, exportHex, parseHex, exportJson, parseJson, parseRecording,
+    filterAnomalyRecords, validateRecords, exportHex, parseHex, exportJson, parseJson, parseRecording,
   };
 }
