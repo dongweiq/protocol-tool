@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>协议解析工具 v0.33 团队版</title>
+<title>协议解析工具 v0.34 团队版</title>
 <style>
   body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; margin: 0; background: #f5f6f8; color: #222; }
   header { background: #1f2733; color: #fff; padding: 12px 16px; font-size: 17px; font-weight: 600; }
@@ -39,7 +39,7 @@
 </style>
 </head>
 <body>
-<header>协议解析工具 <small>v0.33 团队版 · 配置驱动 · 数据只在本机处理</small></header>
+<header>协议解析工具 <small>v0.34 团队版 · 配置驱动 · 数据只在本机处理</small></header>
 <main>
   <section>
     <h3>1. 连接设备（可选，先用模拟或粘贴也能跑通全流程）</h3>
@@ -96,7 +96,9 @@
       <span id="recFilterStatus" class="status"></span>
       <span id="recInspectStatus" class="status"></span>
     </div>
+    <div id="recStats" class="status" style="margin-top:6px;"></div>
     <div id="recList"></div>
+    <div class="muted">对比整段录制的平均、中位、最小和最大帧间隔，可以看出设备上报周期稳不稳。</div>
     <div class="muted">联调时打开录制，所有收到的帧都会存下来；回去点回放就能重现当时的解析过程，方便复盘和发给别人复现问题。导出的文件（hex 文本每行一帧、JSON 带配置名）可以直接发给同事，对方导入后点回放就能看到同样的解析结果。录制列表太长时可用上面的下拉按命令字过滤，只看某一命令的帧（盯某个寄存器的往返）；旁边的状态下拉可只看异常帧（校验失败、未定义命令、无法识别、解析异常），也可以只看某一种状态，和命令过滤叠加使用。过滤只影响列表查看，回放与普通导出仍包含全部帧；「导出异常帧」从整段录制中提取所有异常帧。点击列表里任意一帧（也可以用键盘选中后按回车），第 3 块会单独解析这一帧并高亮选中行，不用整段回放找帧；单帧查看不会重新录制、不会喂给趋势图，回放中点击会先停下回放。回放速度可选 0.5 / 1 / 2 倍速（1 倍速是原来的每帧 0.5 秒），或按录制时的原始时间间隔回放（没记时间的帧按 0.5 秒、间隔太长最多等 5 秒）；回放中改速度对下一帧立即生效。</div>
   </section>
 
@@ -731,7 +733,7 @@ if (typeof module !== "undefined" && module.exports) {
 // 这是团队版的核心：一处修改定义，三端代码和文档一起重新生成，永远一致。
 
 const CG_TYPE_SIZE = { uint8: 1, int8: 1, uint16: 2, int16: 2, uint32: 4, int32: 4, float32: 4, enum: 1, bits: 1 };
-const TOOL_VERSION = "v0.32";
+const TOOL_VERSION = "v0.34";
 const cgFormatRange = typeof formatFieldRange === "function" ? formatFieldRange : require("./field-range.js").formatFieldRange;
 const cgEvaluateRange = typeof evaluateFieldRange === "function" ? evaluateFieldRange : require("./field-range.js").evaluateFieldRange;
 
@@ -1801,6 +1803,64 @@ if (typeof module !== "undefined" && module.exports) {
 const RECORDING_FORMAT = "protocol-tool-recording";
 const RECORDING_VERSION = 1;
 
+function recordingIntervalStats(records) {
+  if (!Array.isArray(records)) throw new TypeError("记录必须是数组");
+  const intervals = [];
+  let timedCount = 0, skippedCount = 0, total = 0;
+  let earliest = Infinity, latest = -Infinity, previous = null;
+  for (const record of records) {
+    const at = record?.at;
+    if (!Number.isFinite(at) || at < 0) {
+      previous = null;
+      continue;
+    }
+    timedCount++;
+    earliest = Math.min(earliest, at);
+    latest = Math.max(latest, at);
+    if (previous !== null) {
+      if (at < previous) skippedCount++;
+      else {
+        intervals.push(at - previous);
+        total += at - previous;
+      }
+    }
+    previous = at;
+  }
+  intervals.sort((left, right) => left - right);
+  const intervalCount = intervals.length;
+  const middle = Math.floor(intervalCount / 2);
+  let medianMs = null;
+  if (intervalCount) {
+    medianMs = intervalCount % 2 ? intervals[middle] : (intervals[middle - 1] + intervals[middle]) / 2;
+  }
+  return {
+    frameCount: records.length, timedCount, intervalCount, skippedCount,
+    durationMs: timedCount >= 2 ? latest - earliest : null,
+    minMs: intervalCount ? intervals[0] : null,
+    maxMs: intervalCount ? intervals[intervalCount - 1] : null,
+    avgMs: intervalCount ? total / intervalCount : null,
+    medianMs,
+  };
+}
+
+function formatDurationMs(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return "—";
+  if (ms < 1000) return `${Math.round(ms)} 毫秒`;
+  if (ms < 60000) return `${Math.round(ms / 100) / 10} 秒`;
+  const seconds = Math.round(ms / 1000);
+  const minutes = Math.floor(seconds / 60);
+  return seconds % 60 ? `${minutes} 分 ${seconds % 60} 秒` : `${minutes} 分钟`;
+}
+
+function formatRecordingIntervalStats(stats) {
+  if (!stats || !stats.frameCount) return "暂无录制帧";
+  const prefix = `共 ${stats.frameCount} 帧`;
+  if (!stats.intervalCount) return `${prefix} · 帧间隔暂无法统计（需要至少两帧带时间）`;
+  return `${prefix} · 时长 ${formatDurationMs(stats.durationMs)} · 帧间隔 平均 ${formatDurationMs(stats.avgMs)}`
+    + ` / 中位 ${formatDurationMs(stats.medianMs)} / 最小 ${formatDurationMs(stats.minMs)} / 最大 ${formatDurationMs(stats.maxMs)}`
+    + (stats.skippedCount > 0 ? ` · ${stats.skippedCount} 个间隔因时间倒退未计` : "");
+}
+
 function filterAnomalyRecords(records, config) {
   // 单文件成品里 recording-status.js 排在本文件之后，加载时还不存在，
   // 必须在调用时再解析，不能在文件顶部求值。
@@ -1931,6 +1991,7 @@ function parseRecording(text) {
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     RECORDING_FORMAT, RECORDING_VERSION,
+    recordingIntervalStats, formatDurationMs, formatRecordingIntervalStats,
     filterAnomalyRecords, validateRecords, exportHex, parseHex, exportJson, parseJson, parseRecording,
   };
 }
@@ -3716,6 +3777,7 @@ function recordingStatusSummaryText(counts) {
 function renderRecordingList() {
   const sel = $("recCmdFilter");
   if (!sel) return;
+  $("recStats").textContent = recorded.length ? formatRecordingIntervalStats(recordingIntervalStats(recorded)) : "";
   const prev = sel.value || RECORDING_FILTER_ALL;
   const cmds = listRecordingCommands(config, recorded);
   sel.innerHTML = "";
