@@ -16,7 +16,7 @@ The idea of this tool is: **don't standardize the protocol contents, standardize
 - Field range warnings: numeric fields accept min/max for physical values after scale/offset (inclusive bounds); out-of-range rows turn red without making the frame invalid or blocking frame building/sending, with matching CSV/xlsx import and code/document generation support
 - One config, many outputs: the same config generates **JS / Python / C parser code** and a **Markdown protocol document** — regenerate after a protocol change and all three stay in sync (verified by automated three-way consistency tests)
 - Protocol library: save a tuned config with a name and version note, and teammates can switch to the same protocol with one click; duplicate an entry to create a variant to edit; the whole library can be exported as one backup JSON file and restored on another computer (merge or replace, validated entry by entry, a broken file is rejected as a whole); compare two configs for command and field additions, removals, and changes
-- Record / replay: the whole bring-up session is recorded and can be replayed later to reproduce a problem; the recording list can be filtered by command to view only one command's frames (filtering only affects viewing — replay and export still cover all frames), and clicking any frame parses just that frame in the result area (the selected row is highlighted, without re-recording it or feeding the trend chart); replay speed can be 0.5x / 1x / 2x or the original recorded timing (capped at a 5-second wait), so long recordings no longer mean long waits
+- Record / replay: the whole bring-up session is recorded and can be replayed later to reproduce a problem. Compare the mean, median, minimum and maximum frame intervals across the full recording to see how consistently the device reports. The recording list can be filtered by command to view only one command's frames (filtering only affects viewing — replay and export still cover all frames), and clicking any frame parses just that frame in the result area (the selected row is highlighted, without re-recording it or feeding the trend chart); replay speed can be 0.5x / 1x / 2x or the original recorded timing (capped at a 5-second wait), so long recordings no longer mean long waits
 - Frame builder: the inverse of parsing — fill in field values in the tool and it assembles a complete frame (length and checksum computed automatically), ready to send to the device over serial / Bluetooth without hand-computing bytes
 - Command presets & timed sending: save frequently used commands as one-click buttons, and send them repeatedly on an interval (watchdog / polling scenarios) — minimum interval 100 ms, sends once immediately on start, and stops automatically with a message if sending fails
 - Protocol table import: pick an existing Excel protocol table (.xlsx file) directly, or paste it as CSV, and get a draft protocol config in one click — no need to hand-write a config from scratch
@@ -83,6 +83,9 @@ node tests/library-rename.test.js
 
 # v0.23 feature tests (config diff)
 node tests/config-diff.test.js
+
+# v0.34 feature tests (recording frame interval statistics)
+node tests/recording-interval-stats.test.js
 
 # v0.33 feature tests (one-click anomaly export)
 node tests/anomaly-export.test.js
@@ -151,7 +154,7 @@ python3 build.py   # output: dist/protocol-tool.html
 - `src/ascii.js` ASCII line protocols (config format v1.1: parsing, line building, and line splitting for NMEA $GPGGA / key=value lines, shared by browser and Node)
 - `src/parser.js` protocol parsing engine (shared by browser and Node)
 - `src/encoder.js` frame encoder (the inverse of parsing)
-- `src/recording.js` communication log exporter/importer (hex text / JSON, auto-detects format, same code for export and import)
+- `src/recording.js` communication log export/import (hex text / JSON, auto-detects format) and frame interval statistics
 - `src/recording-filter.js` filter recordings by command (extracts the command key per current config, ASCII line protocols included; pure functions shared by browser and Node)
 - `src/recording-inspect.js` click a recording frame to parse it alone (selected-index normalization, copied single-frame extraction, render options that neither re-record nor feed the trend chart; pure functions shared by browser and Node)
 - `src/recording-status.js` classify and summarize recording-frame parse status (pure functions shared by browser and Node)
@@ -174,6 +177,7 @@ python3 build.py   # output: dist/protocol-tool.html
 
 ## Versions
 
+- v0.34: Recording frame interval statistics — section 4 shows the full recording duration and the mean, median, minimum and maximum intervals between adjacent frames. Pairs with missing timestamps are ignored, and intervals skipped because time went backward are counted separately (see CHANGELOG.md)
 - v0.33: One-click anomaly export — export only abnormal frames from the full recording as hex or JSON, regardless of command and status filters. Import the file directly for replay (see CHANGELOG.md)
 - v0.32: Trend chart out-of-range markers — when a field has min/max configured, data points outside the range are marked as red dots on the line (both primary and comparison fields; values exactly on a bound are in range), the stats line reports how many points are out of range, and the hover readout says whether a point is above the max or below the min (see CHANGELOG.md)
 - v0.31: Filter recordings by parse status — section 4 gains a status dropdown next to the command dropdown: show only abnormal frames (checksum failure, undefined command, unrecognized, parse error), only normal frames, or one specific status, with frame counts, combined with the command filter; when everything is normal, "abnormal only" says so explicitly, and filtering only affects viewing — replay and export still cover all frames (see CHANGELOG.md)

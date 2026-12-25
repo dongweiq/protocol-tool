@@ -3,7 +3,7 @@
 // 这是团队版的核心：一处修改定义，三端代码和文档一起重新生成，永远一致。
 
 const CG_TYPE_SIZE = { uint8: 1, int8: 1, uint16: 2, int16: 2, uint32: 4, int32: 4, float32: 4, enum: 1, bits: 1 };
-const TOOL_VERSION = "v0.32";
+const TOOL_VERSION = "v0.34";
 const cgFormatRange = typeof formatFieldRange === "function" ? formatFieldRange : require("./field-range.js").formatFieldRange;
 const cgEvaluateRange = typeof evaluateFieldRange === "function" ? evaluateFieldRange : require("./field-range.js").evaluateFieldRange;
 

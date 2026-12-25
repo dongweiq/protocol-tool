@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>协议解析工具 v0.33 团队版</title>
+<title>协议解析工具 v0.34 团队版</title>
 <style>
   body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; margin: 0; background: #f5f6f8; color: #222; }
   header { background: #1f2733; color: #fff; padding: 12px 16px; font-size: 17px; font-weight: 600; }
@@ -39,7 +39,7 @@
 </style>
 </head>
 <body>
-<header>协议解析工具 <small>v0.33 团队版 · 配置驱动 · 数据只在本机处理</small></header>
+<header>协议解析工具 <small>v0.34 团队版 · 配置驱动 · 数据只在本机处理</small></header>
 <main>
   <section>
     <h3>1. 连接设备（可选，先用模拟或粘贴也能跑通全流程）</h3>
@@ -96,7 +96,9 @@
       <span id="recFilterStatus" class="status"></span>
       <span id="recInspectStatus" class="status"></span>
     </div>
+    <div id="recStats" class="status" style="margin-top:6px;"></div>
     <div id="recList"></div>
+    <div class="muted">对比整段录制的平均、中位、最小和最大帧间隔，可以看出设备上报周期稳不稳。</div>
     <div class="muted">联调时打开录制，所有收到的帧都会存下来；回去点回放就能重现当时的解析过程，方便复盘和发给别人复现问题。导出的文件（hex 文本每行一帧、JSON 带配置名）可以直接发给同事，对方导入后点回放就能看到同样的解析结果。录制列表太长时可用上面的下拉按命令字过滤，只看某一命令的帧（盯某个寄存器的往返）；旁边的状态下拉可只看异常帧（校验失败、未定义命令、无法识别、解析异常），也可以只看某一种状态，和命令过滤叠加使用。过滤只影响列表查看，回放与普通导出仍包含全部帧；「导出异常帧」从整段录制中提取所有异常帧。点击列表里任意一帧（也可以用键盘选中后按回车），第 3 块会单独解析这一帧并高亮选中行，不用整段回放找帧；单帧查看不会重新录制、不会喂给趋势图，回放中点击会先停下回放。回放速度可选 0.5 / 1 / 2 倍速（1 倍速是原来的每帧 0.5 秒），或按录制时的原始时间间隔回放（没记时间的帧按 0.5 秒、间隔太长最多等 5 秒）；回放中改速度对下一帧立即生效。</div>
   </section>
 
@@ -459,6 +461,7 @@ function recordingStatusSummaryText(counts) {
 function renderRecordingList() {
   const sel = $("recCmdFilter");
   if (!sel) return;
+  $("recStats").textContent = recorded.length ? formatRecordingIntervalStats(recordingIntervalStats(recorded)) : "";
   const prev = sel.value || RECORDING_FILTER_ALL;
   const cmds = listRecordingCommands(config, recorded);
   sel.innerHTML = "";

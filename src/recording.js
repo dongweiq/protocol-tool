@@ -11,6 +11,64 @@
 const RECORDING_FORMAT = "protocol-tool-recording";
 const RECORDING_VERSION = 1;
 
+function recordingIntervalStats(records) {
+  if (!Array.isArray(records)) throw new TypeError("记录必须是数组");
+  const intervals = [];
+  let timedCount = 0, skippedCount = 0, total = 0;
+  let earliest = Infinity, latest = -Infinity, previous = null;
+  for (const record of records) {
+    const at = record?.at;
+    if (!Number.isFinite(at) || at < 0) {
+      previous = null;
+      continue;
+    }
+    timedCount++;
+    earliest = Math.min(earliest, at);
+    latest = Math.max(latest, at);
+    if (previous !== null) {
+      if (at < previous) skippedCount++;
+      else {
+        intervals.push(at - previous);
+        total += at - previous;
+      }
+    }
+    previous = at;
+  }
+  intervals.sort((left, right) => left - right);
+  const intervalCount = intervals.length;
+  const middle = Math.floor(intervalCount / 2);
+  let medianMs = null;
+  if (intervalCount) {
+    medianMs = intervalCount % 2 ? intervals[middle] : (intervals[middle - 1] + intervals[middle]) / 2;
+  }
+  return {
+    frameCount: records.length, timedCount, intervalCount, skippedCount,
+    durationMs: timedCount >= 2 ? latest - earliest : null,
+    minMs: intervalCount ? intervals[0] : null,
+    maxMs: intervalCount ? intervals[intervalCount - 1] : null,
+    avgMs: intervalCount ? total / intervalCount : null,
+    medianMs,
+  };
+}
+
+function formatDurationMs(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return "—";
+  if (ms < 1000) return `${Math.round(ms)} 毫秒`;
+  if (ms < 60000) return `${Math.round(ms / 100) / 10} 秒`;
+  const seconds = Math.round(ms / 1000);
+  const minutes = Math.floor(seconds / 60);
+  return seconds % 60 ? `${minutes} 分 ${seconds % 60} 秒` : `${minutes} 分钟`;
+}
+
+function formatRecordingIntervalStats(stats) {
+  if (!stats || !stats.frameCount) return "暂无录制帧";
+  const prefix = `共 ${stats.frameCount} 帧`;
+  if (!stats.intervalCount) return `${prefix} · 帧间隔暂无法统计（需要至少两帧带时间）`;
+  return `${prefix} · 时长 ${formatDurationMs(stats.durationMs)} · 帧间隔 平均 ${formatDurationMs(stats.avgMs)}`
+    + ` / 中位 ${formatDurationMs(stats.medianMs)} / 最小 ${formatDurationMs(stats.minMs)} / 最大 ${formatDurationMs(stats.maxMs)}`
+    + (stats.skippedCount > 0 ? ` · ${stats.skippedCount} 个间隔因时间倒退未计` : "");
+}
+
 function filterAnomalyRecords(records, config) {
   // 单文件成品里 recording-status.js 排在本文件之后，加载时还不存在，
   // 必须在调用时再解析，不能在文件顶部求值。
@@ -141,6 +199,7 @@ function parseRecording(text) {
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     RECORDING_FORMAT, RECORDING_VERSION,
+    recordingIntervalStats, formatDurationMs, formatRecordingIntervalStats,
     filterAnomalyRecords, validateRecords, exportHex, parseHex, exportJson, parseJson, parseRecording,
   };
 }
