@@ -79,6 +79,39 @@ function filterAnomalyRecords(records, config) {
     record => api.recordingFrameStatus(config, record && record.bytes));
 }
 
+function parsedCsvCell(value) {
+  const text = String(value ?? "");
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+function parsedRecordsToCsv(records, config) {
+  const analyze = typeof recordingFrameAnalysis === "function"
+    ? recordingFrameAnalysis : require("./recording-status.js").recordingFrameAnalysis;
+  const columns = new Map();
+  for (const command of Object.values(config?.commands || {})) {
+    for (const field of command.fields || []) {
+      if (!columns.has(field.name)) {
+        columns.set(field.name, field.unit ? `${field.name}（${field.unit}）` : field.name);
+      }
+    }
+  }
+  const names = [...columns.keys()];
+  const header = ["帧号", "时间", "命令", "状态", ...columns.values()];
+  const lines = [header.map(parsedCsvCell).join(",")];
+  for (const [index, record] of records.entries()) {
+    const { command, parsed, result } = analyze(config, record?.bytes);
+    const time = Number.isFinite(record?.at) && record.at >= 0 ? new Date(record.at).toJSON() : "";
+    const values = new Map();
+    for (const { name, value } of parsed?.fields || []) {
+      values.set(name, Array.isArray(value) ? value.join("|") : value);
+    }
+    const row = [index + 1, time, parsed?.commandName || parsed?.command || command, result.label,
+      ...names.map(name => values.get(name))];
+    lines.push(row.map(parsedCsvCell).join(","));
+  }
+  return "\uFEFF" + lines.join("\n") + "\n";
+}
+
 function recordingBytesToHex(bytes) {
   return bytes.map(b => b.toString(16).toUpperCase().padStart(2, "0")).join(" ");
 }
@@ -200,6 +233,6 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     RECORDING_FORMAT, RECORDING_VERSION,
     recordingIntervalStats, formatDurationMs, formatRecordingIntervalStats,
-    filterAnomalyRecords, validateRecords, exportHex, parseHex, exportJson, parseJson, parseRecording,
+    filterAnomalyRecords, parsedRecordsToCsv, validateRecords, exportHex, parseHex, exportJson, parseJson, parseRecording,
   };
 }

@@ -33,35 +33,43 @@ function recordingStatusBytesReason(config, bytes) {
 }
 
 function recordingFrameStatus(config, bytes) {
+  return recordingFrameAnalysis(config, bytes).result;
+}
+
+function recordingFrameAnalysis(config, bytes) {
+  let command = null, parsed = null;
+  function finish(status, detail) {
+    return { command, parsed, result: { status, label: RECORDING_STATUS_LABELS[status], detail } };
+  }
   const reason = recordingStatusBytesReason(config, bytes);
-  if (reason) return { status: "unrecognized", label: RECORDING_STATUS_LABELS.unrecognized, detail: reason };
+  if (reason) return finish("unrecognized", reason);
   try {
-    const command = recordingStatusFilterApi.recordingCommandKey(config, [...bytes]);
+    command = recordingStatusFilterApi.recordingCommandKey(config, [...bytes]);
     if (command === null || command === undefined) {
-      return { status: "unrecognized", label: RECORDING_STATUS_LABELS.unrecognized, detail: "无法提取命令标识" };
+      return finish("unrecognized", "无法提取命令标识");
     }
-    const parsed = recordingStatusAsciiApi.isAsciiConfig(config)
+    parsed = recordingStatusAsciiApi.isAsciiConfig(config)
       ? recordingStatusAsciiApi.parseAsciiBytes(config, [...bytes])
       : recordingStatusParserApi.parseFrame(config, [...bytes]);
     const errors = Array.isArray(parsed && parsed.errors) ? parsed.errors : [];
     const firstError = errors.length ? String(errors[0]) : "";
     if (parsed && parsed.checksumOk === false
       || errors.some((e) => /缺少 NMEA 校验|NMEA 校验格式不对/.test(String(e)))) {
-      return { status: "checksum", label: RECORDING_STATUS_LABELS.checksum, detail: firstError };
+      return finish("checksum", firstError);
     }
     if (errors.some((e) => /未定义的命令/.test(String(e)))) {
-      return { status: "undefined-command", label: RECORDING_STATUS_LABELS["undefined-command"], detail: firstError };
+      return finish("undefined-command", firstError);
     }
     if (errors.some((e) => /帧头不匹配|行首前缀不符|行太短，没有命令标识|行里没有 .*命令标识/.test(String(e)))) {
-      return { status: "unrecognized", label: RECORDING_STATUS_LABELS.unrecognized, detail: firstError };
+      return finish("unrecognized", firstError);
     }
     if (parsed && parsed.ok === true && errors.length === 0) {
-      return { status: "ok", label: RECORDING_STATUS_LABELS.ok, detail: "" };
+      return finish("ok", "");
     }
-    return { status: "error", label: RECORDING_STATUS_LABELS.error, detail: firstError || "解析结果无效" };
+    return finish("error", firstError || "解析结果无效");
   } catch (e) {
     const detail = e && e.message ? String(e.message) : String(e);
-    return { status: "error", label: RECORDING_STATUS_LABELS.error, detail };
+    return finish("error", detail);
   }
 }
 
@@ -145,6 +153,7 @@ if (typeof module !== "undefined" && module.exports) {
     RECORDING_STATUS_FILTER_ALL,
     RECORDING_STATUS_FILTER_ABNORMAL,
     recordingFrameStatus,
+    recordingFrameAnalysis,
     recordingStatusLabel,
     summarizeRecordingStatuses,
     normalizeRecordingStatusFilter,

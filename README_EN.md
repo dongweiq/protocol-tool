@@ -84,6 +84,9 @@ node tests/library-rename.test.js
 # v0.23 feature tests (config diff)
 node tests/config-diff.test.js
 
+# v0.35 feature tests (parsed CSV export)
+node tests/parsed-csv.test.js
+
 # v0.34 feature tests (recording frame interval statistics)
 node tests/recording-interval-stats.test.js
 
@@ -177,6 +180,7 @@ python3 build.py   # output: dist/protocol-tool.html
 
 ## Versions
 
+- v0.35: Parsed CSV export — section 4 parses the full recording with the current configuration, with one row per frame and one column per field. Abnormal frames are included regardless of list filters (see CHANGELOG.md)
 - v0.34: Recording frame interval statistics — section 4 shows the full recording duration and the mean, median, minimum and maximum intervals between adjacent frames. Pairs with missing timestamps are ignored, and intervals skipped because time went backward are counted separately (see CHANGELOG.md)
 - v0.33: One-click anomaly export — export only abnormal frames from the full recording as hex or JSON, regardless of command and status filters. Import the file directly for replay (see CHANGELOG.md)
 - v0.32: Trend chart out-of-range markers — when a field has min/max configured, data points outside the range are marked as red dots on the line (both primary and comparison fields; values exactly on a bound are in range), the stats line reports how many points are out of range, and the hover readout says whether a point is above the max or below the min (see CHANGELOG.md)
