@@ -87,6 +87,9 @@ node tests/library-rename.test.js
 # v0.23 新功能测试（配置对比 diff）
 node tests/config-diff.test.js
 
+# v0.36 新功能测试（录制列表 hex 子串搜索）
+node tests/recording-hex-search.test.js
+
 # v0.35 新功能测试（解析结果导出 CSV）
 node tests/parsed-csv.test.js
 
@@ -183,6 +186,7 @@ python3 build.py   # 产物在 dist/protocol-tool.html
 
 ## 版本
 
+- v0.36：录制列表按 hex 子串搜索——第 4 块新增 hex 搜索框，可按原始字节十六进制子串与命令、状态过滤叠加筛选（详见 CHANGELOG.md）
 - v0.35：解析结果导出 CSV——第 4 块按当前配置解析整段录制，每帧一行、每个字段一列，保留异常帧，不受列表过滤影响（详见 CHANGELOG.md）
 - v0.34：录制帧间隔统计——第 4 块显示整段录制时长与相邻帧间隔的平均值、中位数、最小值和最大值，跳过缺少时间的帧对，注明因时间倒退未计的间隔数（详见 CHANGELOG.md）
 - v0.33：异常帧一键导出——从整段录制中只导出异常帧（hex 或 JSON），不受命令和状态过滤影响，文件可直接导入回放（详见 CHANGELOG.md）

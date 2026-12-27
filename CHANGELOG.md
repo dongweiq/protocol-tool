@@ -1,5 +1,13 @@
 # 更新记录
 
+## v0.36（2026-12-27）
+
+录制列表按 hex 子串搜索：找特定字节序列不用逐行翻，输入一段 hex 就能快速缩小列表。
+
+- **纯函数**（src/recording-filter.js `normalizeHexSearchQuery` / `recordingMatchesHex` / `filterRecordingItemsByHex`）：支持空格、冒号、逗号和 `0x` 前缀，大小写统一，奇数长度按连续 hex 子串匹配；非法输入抛出明确错误，坏字节输入不抛出。
+- **页面集成**：第 4 块新增 hex 搜索框，与命令、状态过滤叠加；非法输入保留命令/状态结果并提示，hex 搜索无命中时显示专用提示；不影响回放、导出、异常导出和解析 CSV。
+- **测试**：tests/recording-hex-search.test.js 新增 16 项，覆盖归一化、子串命中、坏输入、组合过滤、ASCII 字节与深冻结入参；tests/dist.test.js 新增成品函数、输入框与文案检查。
+
 ## v0.35（2026-12-26）
 
 解析结果导出 CSV：按当前配置逐帧解析整段录制，方便用 Excel 分析。

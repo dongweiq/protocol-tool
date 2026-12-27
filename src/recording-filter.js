@@ -1,5 +1,6 @@
 "use strict";
-// 录制记录按命令过滤查看（v0.21）：录制列表太长时，按命令字筛出只看某一命令的帧。
+// 录制记录按命令过滤查看（v0.21）与 hex 子串搜索（v0.36）：录制列表太长时，
+// 按命令字或原始字节 hex 子串筛出只看目标帧。
 // 纯函数，不改动录制数据本身；浏览器与 Node 共用（与 recording.js 同一套写法）。
 // 命令字按当前配置提取：二进制协议读 commandField 的 offset/size 字节，
 // ASCII 行协议读 delimited 的命令 token 或 keyvalue 的命令键值；提取不到记为 null（无法识别）。
@@ -112,9 +113,41 @@ function filterRecordingsByCommand(config, records, command) {
   return annotated.filter((item) => item.command !== null && normalizeRecordingCommand(item.command) === target);
 }
 
+// 归一化录制列表的 hex 搜索输入：去掉空白、逗号、冒号与 0x 前缀，统一为大写连续 hex。
+function normalizeHexSearchQuery(input) {
+  if (input === null || input === undefined) return "";
+  let text = String(input).trim();
+  if (!text) return "";
+  text = text.replace(/[\s,:]/g, "").replace(/0[xX]/g, "");
+  if (!text) return "";
+  if (!/^[0-9a-fA-F]+$/.test(text)) {
+    throw new Error("hex 搜索只能输入十六进制（可带空格、冒号或 0x）");
+  }
+  return text.toUpperCase();
+}
+
+// 判断字节数组转成的连续 hex 是否包含搜索子串；坏字节输入只在有搜索词时判为不命中。
+function recordingMatchesHex(bytes, query) {
+  const wanted = normalizeHexSearchQuery(query);
+  if (!wanted) return true;
+  if (!Array.isArray(bytes) || bytes.length === 0
+    || bytes.some((byte) => !Number.isInteger(byte) || byte < 0 || byte > 255)) return false;
+  const hex = bytes.map((byte) => byte.toString(16).toUpperCase().padStart(2, "0")).join("");
+  return hex.includes(wanted);
+}
+
+// 按原始字节 hex 子串过滤已标注的录制条目，保持原顺序与原下标。
+function filterRecordingItemsByHex(items, query) {
+  if (!Array.isArray(items)) throw new Error("录制条目不是一个数组，无法按 hex 搜索");
+  const wanted = normalizeHexSearchQuery(query);
+  if (!wanted) return items.slice();
+  return items.filter((item) => recordingMatchesHex(item && item.record && item.record.bytes, wanted));
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     RECORDING_FILTER_ALL, RECORDING_FILTER_UNKNOWN,
     recordingCommandKey, annotateRecordings, listRecordingCommands, filterRecordingsByCommand,
+    normalizeHexSearchQuery, recordingMatchesHex, filterRecordingItemsByHex,
   };
 }
