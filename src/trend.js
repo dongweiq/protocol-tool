@@ -46,16 +46,24 @@ function resetTrend(series) {
   return series;
 }
 
-// 当前值 / 最小 / 最大；空序列返回 null，网页据此显示“暂无数据”。
+// 当前值 / 最小 / 最大 / 平均；空序列返回 null，网页据此显示“暂无数据”。
+// 平均只算有限数值（pushTrend 已挡掉非有限值，这里再防手工构造的坏序列）。
 function trendStats(series) {
-  const pts = (series && series.points) || [];
-  if (!pts.length) return { count: 0, current: null, min: null, max: null };
+  const pts = ((series && series.points) || []).filter(Number.isFinite);
+  if (!pts.length) return { count: 0, current: null, min: null, max: null, average: null };
   return {
     count: pts.length,
     current: pts[pts.length - 1],
     min: Math.min(...pts),
     max: Math.max(...pts),
+    average: pts.reduce((sum, v) => sum + v, 0) / pts.length,
   };
+}
+
+// 平均值显示文案：最多保留 3 位小数并去掉末尾的零，整数不带小数点；非有限值返回空串。
+function formatTrendAverage(value) {
+  if (!Number.isFinite(value)) return "";
+  return String(Number(value.toFixed(3)));
 }
 
 // 按采集顺序导出 CSV；序列不存时间戳，用 1 起的序号表示先后。
@@ -104,6 +112,15 @@ function trendReferenceLines(field, scale, height, pad) {
   return ["min", "max"].filter(kind => bounds[kind] !== null).map(kind => ({
     kind, value: bounds[kind], y: trendValueY(bounds[kind], scale, height, pad),
   }));
+}
+
+// 平均线：当前窗口内所有点的平均值，纵坐标与折线/值域参考线共用同一刻度。
+// 空序列或无刻度返回 null，网页据此不画；平均值必在数据最小–最大之间，不会跑出画布。
+function trendAverageLine(series, scale, height, pad) {
+  if (!scale) return null;
+  const stats = trendStats(series);
+  if (stats.average === null) return null;
+  return { value: stats.average, y: trendValueY(stats.average, scale, height, pad) };
 }
 
 function trendSvgPathWithScale(series, width, height, pad, scale) {
@@ -166,12 +183,14 @@ function trendComparePaths(primarySeries, compareSeries, width, height, pad, sha
       ...primaryPath,
       stats: primaryStats,
       referenceLines: trendReferenceLines(opts.primaryField, scale1, height, pad),
+      averageLine: trendAverageLine(primarySeries, scale1, height, pad),
       outOfRangePoints: trendOutOfRangePoints(primarySeries, primaryPath.points, opts.primaryField),
     },
     compare: compareStats === null ? null : {
       ...comparePath,
       stats: compareStats,
       referenceLines: trendReferenceLines(opts.compareField, scale2, height, pad),
+      averageLine: trendAverageLine(compareSeries, scale2, height, pad),
       outOfRangePoints: trendOutOfRangePoints(compareSeries, comparePath.points, opts.compareField),
     },
   };
@@ -232,6 +251,7 @@ if (typeof module !== "undefined" && module.exports) {
     listNumericFields, createTrend, pushTrend, resetTrend, trendStats, trendToCsv, trendSvgPath,
     resolveCompareField, trendComparePaths, trendScaleNote,
     trendFieldBounds, trendPlotScale, trendReferenceLines,
+    trendAverageLine, formatTrendAverage,
     trendOutOfRangeKind, trendOutOfRangePoints,
     nearestTrendPoint, trendReadoutAt, trendReadoutText,
   };

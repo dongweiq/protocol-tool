@@ -23,8 +23,8 @@ check("共用刻度主线坐标正确", JSON.stringify(shared.primary.points) ==
 check("共用刻度小量级线压低到 y=110.96", JSON.stringify(shared.compare.points) === "[[8,112],[592,110.96]]");
 const merged = trendComparePaths({ points: [100, 200] }, { points: [-100, 300] }, 100, 100, 10, true);
 check("共用刻度同时使用两序列的最小和最大值", JSON.stringify(merged.primary.points) === "[[10,50],[90,30]]" && JSON.stringify(merged.compare.points) === "[[10,90],[90,10]]");
-check("主线统计保持自身数值", JSON.stringify(shared.primary.stats) === '{"count":2,"current":1000,"min":0,"max":1000}');
-check("对比统计保持自身数值", JSON.stringify(shared.compare.stats) === '{"count":2,"current":10,"min":0,"max":10}');
+check("主线统计保持自身数值", JSON.stringify(shared.primary.stats) === '{"count":2,"current":1000,"min":0,"max":1000,"average":500}');
+check("对比统计保持自身数值", JSON.stringify(shared.compare.stats) === '{"count":2,"current":10,"min":0,"max":10,"average":5}');
 const noCompare = trendComparePaths(primary, null, 600, 120, 8, true);
 check("compare 为 null 返回 null", noCompare.compare === null);
 check("compare 为 undefined 返回 null", trendComparePaths(primary).compare === null);
@@ -35,7 +35,7 @@ const sharedSingle = trendComparePaths({ points: [0] }, { points: [10] }, 600, 1
 check("共用刻度单点保留各自高度", sharedSingle.primary.path === "" && sharedSingle.compare.path === "" && JSON.stringify(sharedSingle.primary.points) === "[[300,112]]" && JSON.stringify(sharedSingle.compare.points) === "[[300,8]]");
 const empty = trendComparePaths({ points: [] }, { points: [] }, 600, 120, 8, true);
 check("两条空序列路径和坐标都为空", empty.primary.path === "" && empty.compare.path === "" && empty.primary.points.length === 0 && empty.compare.points.length === 0);
-check("空序列统计正确", [empty.primary, empty.compare].every(result => JSON.stringify(result.stats) === '{"count":0,"current":null,"min":null,"max":null}'));
+check("空序列统计正确", [empty.primary, empty.compare].every(result => JSON.stringify(result.stats) === '{"count":0,"current":null,"min":null,"max":null,"average":null}'));
 check("主线空时共用刻度仍正确绘制对比线", JSON.stringify(trendComparePaths({ points: [] }, compare, 600, 120, 8, true).compare.points) === "[[8,112],[592,8]]");
 check("对比空时共用刻度仍正确绘制主线", JSON.stringify(trendComparePaths(primary, { points: [] }, 600, 120, 8, true).primary.points) === "[[8,112],[592,8]]");
 const flat = trendComparePaths({ points: [5, 5] }, { points: [10, 10] }, 600, 120, 8);

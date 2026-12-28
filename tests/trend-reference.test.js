@@ -55,7 +55,7 @@ check("数据等于界时折线与参考线同一映射", same(exact.points, [[8
 const narrow = plot([40, 60], both);
 check("窄数据不撑满绘图区", same(narrow.points, [[8, 70.4], [592, 49.6]]));
 check("窄数据的界线在图边", same(narrow.referenceLines, edges));
-check("刻度扩展不改变序列统计", same(narrow.stats, { count: 2, current: 60, min: 40, max: 60 }));
+check("刻度扩展不改变序列统计", same(narrow.stats, { count: 2, current: 60, min: 40, max: 60, average: 50 }));
 const wide = plot([-50, 150], both);
 check("超界数据撑满绘图区", same(wide.points, [[8, 112], [592, 8]]));
 check("超界时上下界线在图内具体位置", same(wide.referenceLines, [{ kind: "min", value: 0, y: 86 }, { kind: "max", value: 100, y: 34 }]));

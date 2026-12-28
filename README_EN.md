@@ -23,7 +23,7 @@ The idea of this tool is: **don't standardize the protocol contents, standardize
 - Config validation: configs are checked automatically before being applied (duplicate field names, unsupported types, out-of-range bit definitions, …), catching basic mistakes before bring-up
 - Built-in protocol example library: four real protocol presets — Modbus RTU read holding registers, a BLE temperature/humidity sensor, GPS $GPGGA, and key=value temperature-humidity lines — load with one click and parse example frames; any config in the protocol library or the example library can be exported as an example JSON file, and a config JSON file received from a colleague can be imported as a new preset
 - ASCII line protocols: config format v1.1 supports newline-terminated text lines, such as GPS NMEA $GPGGA sentences and key=value lines; NMEA XOR checksum, empty fields, and line-based splitting are handled, and the example library has two ready-made ASCII configs ($GPGGA / key=value temperature-humidity sensor)
-- Numeric field trend chart: pick a numeric field and watch a live line chart of the last 30 / 60 / 120 frames with current / min / max; optionally add a second field on the same chart (e.g. temperature vs humidity) — same unit shares one scale, different units scale independently with a note — configured min/max bounds appear as labeled dashed range lines even before data arrives, so sensor tuning doesn't need a second tool
+- Numeric field trend chart: pick a numeric field and watch a live line chart of the last 30 / 60 / 120 frames with current / average / min / max and a dotted average line for the current window; optionally add a second field on the same chart (e.g. temperature vs humidity) — same unit shares one scale, different units scale independently with a note — configured min/max bounds appear as labeled dashed range lines even before data arrives, so sensor tuning doesn't need a second tool
 - Simulated device: with no hardware at hand, the tool generates data frames from the current config to exercise the whole flow
 
 All data is processed locally in the browser and never passes through any server, which suits proprietary protocols.
@@ -83,6 +83,9 @@ node tests/library-rename.test.js
 
 # v0.23 feature tests (config diff)
 node tests/config-diff.test.js
+
+# v0.37 feature tests (trend chart average line)
+node tests/trend-average.test.js
 
 # v0.36 feature tests (hex substring search in recording list)
 node tests/recording-hex-search.test.js
@@ -165,7 +168,7 @@ python3 build.py   # output: dist/protocol-tool.html
 - `src/recording-inspect.js` click a recording frame to parse it alone (selected-index normalization, copied single-frame extraction, render options that neither re-record nor feed the trend chart; pure functions shared by browser and Node)
 - `src/recording-status.js` classify and summarize recording-frame parse status (pure functions shared by browser and Node)
 - `src/replay-speed.js` replay speed (wait-time calculation for 0.5x / 1x / 2x and original timing; pure functions shared by browser and Node)
-- `src/trend.js` numeric field trend (last N frames, statistics, SVG line coordinates, shared/independent scales for two-field comparison, range reference lines, shared by browser and Node)
+- `src/trend.js` numeric field trend (last N frames, statistics and average line, SVG line coordinates, shared/independent scales for two-field comparison, range reference lines, shared by browser and Node)
 - `src/cmdpreset.js` command presets & timed sending (preset validation, frame building, loop scheduler, list serialization, shared by browser and Node)
 - `src/library-search.js` protocol library search by name (pure front-end filter: keyword matches names only, case-insensitive, shared by browser and Node)
 - `src/library-backup.js` protocol library full backup (export a backup JSON / restore from a backup: merge or replace, validated entry by entry, shared by browser and Node)
@@ -183,6 +186,7 @@ python3 build.py   # output: dist/protocol-tool.html
 
 ## Versions
 
+- v0.37: Trend chart average line — section 11 plots a dotted average line with an "average" label on the trend chart (one per field, primary and comparison, positioned on the same shared/independent scale as the lines), and the stats line now shows the average too, so deviation is visible at a glance when values fluctuate; nothing is drawn for an empty series (see CHANGELOG.md)
 - v0.36: Hex substring search in the recording list — section 4 adds a hex search box that filters by raw-byte hex substrings and combines with the command and status filters (see CHANGELOG.md)
 - v0.35: Parsed CSV export — section 4 parses the full recording with the current configuration, with one row per frame and one column per field. Abnormal frames are included regardless of list filters (see CHANGELOG.md)
 - v0.34: Recording frame interval statistics — section 4 shows the full recording duration and the mean, median, minimum and maximum intervals between adjacent frames. Pairs with missing timestamps are ignored, and intervals skipped because time went backward are counted separately (see CHANGELOG.md)
