@@ -87,6 +87,9 @@ node tests/library-rename.test.js
 # v0.23 新功能测试（配置对比 diff）
 node tests/config-diff.test.js
 
+# v0.38 新功能测试（录制列表 hex 命中高亮）
+node tests/recording-hex-highlight.test.js
+
 # v0.37 新功能测试（趋势图平均线）
 node tests/trend-average.test.js
 
@@ -189,6 +192,7 @@ python3 build.py   # 产物在 dist/protocol-tool.html
 
 ## 版本
 
+- v0.38：录制列表 hex 命中高亮——hex 搜索命中时在帧的 hex 文本里高亮标出命中的那一段（多处命中都标，奇数长度跨半字节也只标命中的字；ASCII 帧标出对应的文本字符），找字节序列一眼看到位置（详见 CHANGELOG.md）
 - v0.37：趋势图平均线——第 11 块折线图上新增点线平均线（带「平均」标签，主字段与对比字段各一条，共用/独立刻度都与折线同刻度定位），统计区同步显示平均值，波动大时一眼看出偏离多少；空序列不画（详见 CHANGELOG.md）
 - v0.36：录制列表按 hex 子串搜索——第 4 块新增 hex 搜索框，可按原始字节十六进制子串与命令、状态过滤叠加筛选（详见 CHANGELOG.md）
 - v0.35：解析结果导出 CSV——第 4 块按当前配置解析整段录制，每帧一行、每个字段一列，保留异常帧，不受列表过滤影响（详见 CHANGELOG.md）

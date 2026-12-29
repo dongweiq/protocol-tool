@@ -84,6 +84,9 @@ node tests/library-rename.test.js
 # v0.23 feature tests (config diff)
 node tests/config-diff.test.js
 
+# v0.38 feature tests (hex match highlighting in recording list)
+node tests/recording-hex-highlight.test.js
+
 # v0.37 feature tests (trend chart average line)
 node tests/trend-average.test.js
 
@@ -186,6 +189,7 @@ python3 build.py   # output: dist/protocol-tool.html
 
 ## Versions
 
+- v0.38: Hex match highlighting in the recording list — when a hex search matches, the matched span is highlighted in the frame's hex text (every occurrence, odd-length matches highlight only the matched nibbles; ASCII frames highlight the corresponding text characters), so the byte sequence's position is visible at a glance (see CHANGELOG.md)
 - v0.37: Trend chart average line — section 11 plots a dotted average line with an "average" label on the trend chart (one per field, primary and comparison, positioned on the same shared/independent scale as the lines), and the stats line now shows the average too, so deviation is visible at a glance when values fluctuate; nothing is drawn for an empty series (see CHANGELOG.md)
 - v0.36: Hex substring search in the recording list — section 4 adds a hex search box that filters by raw-byte hex substrings and combines with the command and status filters (see CHANGELOG.md)
 - v0.35: Parsed CSV export — section 4 parses the full recording with the current configuration, with one row per frame and one column per field. Abnormal frames are included regardless of list filters (see CHANGELOG.md)
