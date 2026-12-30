@@ -35,7 +35,7 @@ App、固件、测试三边往往各写一遍解析代码，协议一改就对�
 不需要安装、不需要服务器：
 
 1. 直接打开在线版 https://dongweiq.github.io/protocol-tool/，或用电脑版 Chrome 打开本地 `dist/protocol-tool.html`（单文件，含全部功能）
-2. 页面会自动解析一帧演示数据；点“开始模拟设备发送”可以看实时解析
+2. 页面会自动解析一帧演示数据并在第 3 块标注为示例（不计入录制、不进趋势图，改输入或手动解析后标注消失）；点“开始模拟设备发送”可以看实时解析
 3. 在第 5 块粘贴或修改协议配置（JSON），点“应用配置”立即生效
 4. 在第 6 块生成你需要的代码或文档，下载使用
 5. 真机调试：点“连接串口”或“连接蓝牙 BLE”（需要 Chrome 授权选择设备）
@@ -86,6 +86,9 @@ node tests/library-rename.test.js
 
 # v0.23 新功能测试（配置对比 diff）
 node tests/config-diff.test.js
+
+# v0.39 新功能测试（打开页面自动解析演示帧并标注示例）
+node tests/demo-frame.test.js
 
 # v0.38 新功能测试（录制列表 hex 命中高亮）
 node tests/recording-hex-highlight.test.js
@@ -165,6 +168,7 @@ python3 build.py   # 产物在 dist/protocol-tool.html
 
 ## 目录结构
 
+- `src/demo-frame.js` 打开页面自动解析演示帧（预填 hex 解析、示例标注状态转移，不录制/不喂趋势的 render 选项；纯函数，浏览器与 Node 共用）
 - `src/field-range.js` 字段物理值域判断与格式化（零依赖，浏览器与 Node 共用）
 - `src/config-diff.js` 配置对比（命令与字段增删改、属性和顺序变化，纯函数，浏览器与 Node 共用）
 - `src/ascii.js` ASCII 行协议（配置格式 v1.1：NMEA $GPGGA / key=value 行的解析、拼行、行拆帧，浏览器与 Node 共用）
@@ -192,6 +196,7 @@ python3 build.py   # 产物在 dist/protocol-tool.html
 
 ## 版本
 
+- v0.39：打开页面自动解析演示帧——第 2 块预填的演示帧打开页面就解析到第 3 块并标注为示例（不计入录制、不喂趋势图），第一眼看到解析效果、不用先点解析；改输入或手动解析后示例标注消失（详见 CHANGELOG.md）
 - v0.38：录制列表 hex 命中高亮——hex 搜索命中时在帧的 hex 文本里高亮标出命中的那一段（多处命中都标，奇数长度跨半字节也只标命中的字；ASCII 帧标出对应的文本字符），找字节序列一眼看到位置（详见 CHANGELOG.md）
 - v0.37：趋势图平均线——第 11 块折线图上新增点线平均线（带「平均」标签，主字段与对比字段各一条，共用/独立刻度都与折线同刻度定位），统计区同步显示平均值，波动大时一眼看出偏离多少；空序列不画（详见 CHANGELOG.md）
 - v0.36：录制列表按 hex 子串搜索——第 4 块新增 hex 搜索框，可按原始字节十六进制子串与命令、状态过滤叠加筛选（详见 CHANGELOG.md）

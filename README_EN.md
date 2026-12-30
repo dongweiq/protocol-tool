@@ -33,7 +33,7 @@ All data is processed locally in the browser and never passes through any server
 No installation, no server:
 
 1. Open the online version at https://dongweiq.github.io/protocol-tool/ directly, or open the local `dist/protocol-tool.html` (single file, all features included) in desktop Chrome
-2. The page automatically parses one demo frame; click "Start simulated device sending" to watch live parsing
+2. The page automatically parses one demo frame and labels it as an example in section 3 (not recorded, not fed into the trend chart; the label disappears once you edit the input or parse manually); click "Start simulated device sending" to watch live parsing
 3. Paste or edit the protocol config (JSON) in section 5 and click "Apply config" — it takes effect immediately
 4. Generate the code or document you need in section 6 and download it
 5. For real hardware debugging: click "Connect serial" or "Connect Bluetooth BLE" (Chrome will ask you to pick a device)
@@ -83,6 +83,9 @@ node tests/library-rename.test.js
 
 # v0.23 feature tests (config diff)
 node tests/config-diff.test.js
+
+# v0.39 feature tests (auto-parse demo frame on page open, labelled as example)
+node tests/demo-frame.test.js
 
 # v0.38 feature tests (hex match highlighting in recording list)
 node tests/recording-hex-highlight.test.js
@@ -162,6 +165,7 @@ python3 build.py   # output: dist/protocol-tool.html
 
 ## Directory structure
 
+- `src/demo-frame.js` auto-parse demo frame on page open (prefilled hex parsing, example-label state transitions, render options that neither record nor feed the trend chart; pure functions shared by browser and Node)
 - `src/field-range.js` physical field range evaluation and formatting (zero dependencies, shared by browser and Node)
 - `src/ascii.js` ASCII line protocols (config format v1.1: parsing, line building, and line splitting for NMEA $GPGGA / key=value lines, shared by browser and Node)
 - `src/parser.js` protocol parsing engine (shared by browser and Node)
@@ -189,6 +193,7 @@ python3 build.py   # output: dist/protocol-tool.html
 
 ## Versions
 
+- v0.39: Auto-parse demo frame on page open — the prefilled frame in section 2 is parsed into section 3 as soon as the page opens and labelled as an example (not recorded, not fed into the trend chart), so the parsing result is visible at first glance without clicking parse first; the example label disappears once you edit the input or parse manually (see CHANGELOG.md)
 - v0.38: Hex match highlighting in the recording list — when a hex search matches, the matched span is highlighted in the frame's hex text (every occurrence, odd-length matches highlight only the matched nibbles; ASCII frames highlight the corresponding text characters), so the byte sequence's position is visible at a glance (see CHANGELOG.md)
 - v0.37: Trend chart average line — section 11 plots a dotted average line with an "average" label on the trend chart (one per field, primary and comparison, positioned on the same shared/independent scale as the lines), and the stats line now shows the average too, so deviation is visible at a glance when values fluctuate; nothing is drawn for an empty series (see CHANGELOG.md)
 - v0.36: Hex substring search in the recording list — section 4 adds a hex search box that filters by raw-byte hex substrings and combines with the command and status filters (see CHANGELOG.md)
