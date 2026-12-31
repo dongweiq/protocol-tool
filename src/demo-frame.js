@@ -4,22 +4,20 @@
 // 纯函数，浏览器与 Node 共用；演示帧不计入录制、不喂趋势图，
 // 用户改输入或手动解析后示例标注消失。
 
+const demoParseHexBytes = typeof parseHexBytes === "function" ? parseHexBytes : require("./hex-input.js").parseHexBytes;
+
 const DEMO_FRAME_LABEL = "示例演示帧";
 const DEMO_FRAME_NOTICE = "示例：下面是打开页面时自动解析的演示帧（第 2 块预填内容），还没连接设备；改输入或手动解析后此标注消失。";
 
-// 解析第 2 块预填的 hex 文本（空格/逗号分隔的字节，与手动解析写法一致）。
-// 空输入、非字符串或任一 token 不是 1-2 位十六进制时返回 null，页面就不自动解析，
-// 免得预填内容被改坏时打开页面先弹一个错误。
+// 解析第 2 块预填的 hex 文本，与手动解析共用 parseHexBytes（src/hex-input.js），
+// 空格/逗号分隔与连续无空格写法都支持。空输入或非法内容时返回 null，
+// 页面就不自动解析，免得预填内容被改坏时打开页面先弹一个错误。
 function parseDemoFrameInput(text) {
-  if (typeof text !== "string") return null;
-  const parts = text.trim().split(/[\s,]+/).filter(Boolean);
-  if (!parts.length) return null;
-  const bytes = [];
-  for (const part of parts) {
-    if (!/^[0-9a-fA-F]{1,2}$/.test(part)) return null;
-    bytes.push(parseInt(part, 16));
+  try {
+    return demoParseHexBytes(text);
+  } catch (e) {
+    return null;
   }
-  return bytes;
 }
 
 // 演示帧的 render 选项：标注示例来源，且不录制、不喂趋势图。

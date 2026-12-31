@@ -31,7 +31,7 @@ check("非字符串返回 null",
   && parseDemoFrameInput(123) === null);
 check("非法 token 返回 null（不弹错）",
   parseDemoFrameInput("AA GG") === null && parseDemoFrameInput("AA 0x55") === null);
-check("超过两位的 token 返回 null（不是单字节）",
+check("奇数长度的连续段返回 null（不猜多余一位）",
   parseDemoFrameInput("AA 1FF") === null);
 
 check("演示帧 render 选项标注示例且不录制不喂趋势",

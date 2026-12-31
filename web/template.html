@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>协议解析工具 v0.39 团队版</title>
+<title>协议解析工具 v0.40 团队版</title>
 <style>
   body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; margin: 0; background: #f5f6f8; color: #222; }
   header { background: #1f2733; color: #fff; padding: 12px 16px; font-size: 17px; font-weight: 600; }
@@ -41,7 +41,7 @@
 </style>
 </head>
 <body>
-<header>协议解析工具 <small>v0.39 团队版 · 配置驱动 · 数据只在本机处理</small></header>
+<header>协议解析工具 <small>v0.40 团队版 · 配置驱动 · 数据只在本机处理</small></header>
 <main>
   <section>
     <h3>1. 连接设备（可选，先用模拟或粘贴也能跑通全流程）</h3>
@@ -57,7 +57,7 @@
   <section>
     <h3>2. 粘贴一帧十六进制</h3>
     <textarea id="hexIn">AA 55 07 21 DC 05 6D 01 57 01 88 D2</textarea>
-    <div class="muted">当前配置是 ASCII 行协议时，这里直接粘文本行（每行一帧，如 $GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47）。</div>
+    <div class="muted">十六进制可写空格分隔（AA 55 07 21…），也可直接粘连续无空格写法（AA550721…），自动按两字符一字节拆分，从日志/抓包工具复制过来不用手工加空格；连续写法长度为奇数时会明确报错。当前配置是 ASCII 行协议时，这里直接粘文本行（每行一帧，如 $GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47）。</div>
     <div class="row"><button id="btnParse" class="primary">解析这一帧</button><button id="btnClear">清空记录</button></div>
   </section>
 
@@ -298,6 +298,7 @@
 /*__LIBDUPLICATE__*/
 /*__LIBSUMMARY__*/
 /*__CONFIG_DIFF__*/
+/*__HEX_INPUT__*/
 /*__DEMO_FRAME__*/
 /*__PRESET_CONFIGS__*/
 
@@ -385,9 +386,13 @@ function parseHexInput() {
     lines.forEach(l => render([...enc.encode(l)]));
     return;
   }
-  const parts = $("hexIn").value.trim().split(/[\s,]+/).filter(Boolean);
-  const bytes = parts.map(x => parseInt(x, 16));
-  if (bytes.some(isNaN)) { alert("有无法识别的十六进制字节，请检查输入"); return; }
+  let bytes;
+  try {
+    bytes = parseHexBytes($("hexIn").value);
+  } catch (e) {
+    alert(e.message);
+    return;
+  }
   render(bytes);
 }
 $("btnParse").addEventListener("click", parseHexInput);
