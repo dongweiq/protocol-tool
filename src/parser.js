@@ -109,6 +109,19 @@ function parseFrame(config, bytes) {
   return out;
 }
 
+function formatParseResultText(parsed, rawHex) {
+  const command = [parsed.command, parsed.commandName].filter(Boolean).join(" ");
+  const lines = ["命令：" + (command || "无法识别")];
+  if (rawHex) lines.push("原始帧：" + rawHex);
+  if (typeof parsed.checksumOk === "boolean") lines.push("校验：" + (parsed.checksumOk ? "通过" : "失败"));
+  for (const field of parsed.fields || []) {
+    const value = Array.isArray(field.value) ? (field.value.join("|") || "无") : (field.value ?? "（空）");
+    lines.push(`${field.name}：${value}${field.unit ? " " + field.unit : ""}${field.outOfRange ? "（超限）" : ""}`);
+  }
+  for (const error of parsed.errors || []) lines.push("错误：" + error);
+  return lines.join("\n");
+}
+
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { parseFrame, crc16Modbus };
+  module.exports = { parseFrame, crc16Modbus, formatParseResultText };
 }

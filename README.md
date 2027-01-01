@@ -87,6 +87,9 @@ node tests/library-rename.test.js
 # v0.23 新功能测试（配置对比 diff）
 node tests/config-diff.test.js
 
+# v0.41 新功能测试（解析结果一键复制为文本）
+node tests/parse-text.test.js
+
 # v0.40 新功能测试（hex 输入支持连续无空格写法）
 node tests/hex-input.test.js
 
@@ -200,6 +203,7 @@ python3 build.py   # 产物在 dist/protocol-tool.html
 
 ## 版本
 
+- v0.41：解析结果一键复制为文本——第 3 块点「复制结果」即可复制当前帧的命令、原始帧、校验、字段与错误，支持二进制和 ASCII 帧（详见 CHANGELOG.md）
 - v0.40：hex 输入支持连续无空格写法——第 2 块粘贴 AA550721… 这种连续 hex 自动按两字符一字节拆分解析，从日志/抓包工具复制过来不用手工加空格；空格/逗号分隔与连续段可混用，连续段长度为奇数明确报错并指出问题段，手动解析与演示帧共用同一解析函数（详见 CHANGELOG.md）
 - v0.39：打开页面自动解析演示帧——第 2 块预填的演示帧打开页面就解析到第 3 块并标注为示例（不计入录制、不喂趋势图），第一眼看到解析效果、不用先点解析；改输入或手动解析后示例标注消失（详见 CHANGELOG.md）
 - v0.38：录制列表 hex 命中高亮——hex 搜索命中时在帧的 hex 文本里高亮标出命中的那一段（多处命中都标，奇数长度跨半字节也只标命中的字；ASCII 帧标出对应的文本字符），找字节序列一眼看到位置（详见 CHANGELOG.md）
