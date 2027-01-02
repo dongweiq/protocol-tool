@@ -1,6 +1,7 @@
 "use strict";
-// 录制记录按命令过滤查看（v0.21）、hex 子串搜索（v0.36）与命中高亮（v0.38）：
-// 录制列表太长时，按命令字或原始字节 hex 子串筛出只看目标帧，并标出命中位置。
+// 录制记录按命令过滤查看（v0.21）、hex 子串搜索（v0.36）、命中高亮（v0.38）
+// 与命令占比小结（v0.42）：录制列表太长时，按命令字或原始字节 hex 子串筛出
+// 只看目标帧，并标出命中位置；占比小结一眼看出整段录制里哪类帧占大头。
 // 纯函数，不改动录制数据本身；浏览器与 Node 共用（与 recording.js 同一套写法）。
 // 命令字按当前配置提取：二进制协议读 commandField 的 offset/size 字节，
 // ASCII 行协议读 delimited 的命令 token 或 keyvalue 的命令键值；提取不到记为 null（无法识别）。
@@ -213,11 +214,95 @@ function textHighlightSegmentsForHex(text, bytes, query) {
   return mergeHighlightTokens([...shown].map((ch, i) => ({ text: ch, highlighted: hit[i] })));
 }
 
+// 百分比文案：整数不带小数（"80%"），否则一位小数（"33.3%"）；
+// 占比小到一位小数显示为 0 时写 "<0.1%"，免得看起来像没有这一类帧。
+function formatCommandSharePercent(percent, count) {
+  if (!Number.isFinite(percent)) return "";
+  if (percent === 0 && count > 0) return "<0.1%";
+  return (Number.isInteger(percent) ? String(percent) : percent.toFixed(1)) + "%";
+}
+
+// 命令占比：入参是 listRecordingCommands 的结果 [{command, commandName, count}]，
+// total 省略时用 count 之和。返回按帧数降序（同数保持原出现顺序）的新数组
+// [{command, commandName, count, percent, percentText}]，不改动入参。
+// percent 精确到 0.1%，用最大余数法分配余数，total 与 count 之和一致时
+// 各项 percent 之和恰为 100，不会出现 33.3+33.3+33.3=99.9 的对不上。
+// count 非正整数的条目跳过；空/全坏返回 []；非数组入参抛错。
+function commandSharesFromList(commands, total) {
+  if (!Array.isArray(commands)) throw new Error("命令清单不是一个数组，无法统计命令占比");
+  const entries = [];
+  commands.forEach((item, order) => {
+    if (!item || typeof item !== "object") return;
+    if (!Number.isInteger(item.count) || item.count <= 0) return;
+    entries.push({
+      command: item.command === undefined ? null : item.command,
+      commandName: typeof item.commandName === "string" ? item.commandName : "",
+      count: item.count,
+      order,
+    });
+  });
+  if (!entries.length) return [];
+  const sum = entries.reduce((acc, e) => acc + e.count, 0);
+  const denom = Number.isInteger(total) && total > 0 ? total : sum;
+  // 先按 0.1% 为单位向下取整，再把差额按余数从大到小逐个补 0.1%。
+  let assigned = 0;
+  for (const e of entries) {
+    const exact = (e.count * 1000) / denom;
+    e.tenths = Math.floor(exact);
+    e.remainder = exact - e.tenths;
+    assigned += e.tenths;
+  }
+  const target = Math.round((sum * 1000) / denom);
+  const byRemainder = entries.slice().sort((a, b) =>
+    b.remainder - a.remainder || b.count - a.count || a.order - b.order);
+  for (let i = 0; assigned < target && i < byRemainder.length; i++, assigned++) {
+    byRemainder[i].tenths++;
+  }
+  return entries
+    .sort((a, b) => b.count - a.count || a.order - b.order)
+    .map((e) => {
+      const percent = e.tenths / 10;
+      return {
+        command: e.command,
+        commandName: e.commandName,
+        count: e.count,
+        percent,
+        percentText: formatCommandSharePercent(percent, e.count),
+      };
+    });
+}
+
+// 整段录制的命令占比：始终按全部帧算，与命令/状态/hex 过滤互不影响。
+function recordingCommandShares(config, records) {
+  return commandSharesFromList(listRecordingCommands(config, records),
+    Array.isArray(records) ? records.length : undefined);
+}
+
+// 占比小结文案，如 "命令占比：0x21 状态上报 8 帧（80%） · 无法识别命令 2 帧（20%）"；
+// 空数组/非数组返回 ""，坏条目跳过不崩。
+function formatRecordingCommandShares(shares) {
+  if (!Array.isArray(shares)) return "";
+  const parts = [];
+  for (const s of shares) {
+    if (!s || typeof s !== "object") continue;
+    if (!Number.isInteger(s.count) || s.count <= 0) continue;
+    const label = s.command === null || s.command === undefined
+      ? "无法识别命令"
+      : String(s.command) + (typeof s.commandName === "string" && s.commandName ? " " + s.commandName : "");
+    const percentText = typeof s.percentText === "string" && s.percentText
+      ? s.percentText
+      : formatCommandSharePercent(s.percent, s.count);
+    parts.push(`${label} ${s.count} 帧${percentText ? `（${percentText}）` : ""}`);
+  }
+  return parts.length ? "命令占比：" + parts.join(" · ") : "";
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     RECORDING_FILTER_ALL, RECORDING_FILTER_UNKNOWN,
     recordingCommandKey, annotateRecordings, listRecordingCommands, filterRecordingsByCommand,
     normalizeHexSearchQuery, recordingMatchesHex, filterRecordingItemsByHex,
     hexMatchRanges, hexHighlightSegments, textHighlightSegmentsForHex,
+    commandSharesFromList, recordingCommandShares, formatRecordingCommandShares,
   };
 }
